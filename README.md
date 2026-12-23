@@ -9,6 +9,271 @@ It imports `@elements/app` and `@elements/ui` only. A variant is the id of a
 row in another package, such as `storeCatalog.variants`, and an app connects
 the two with hooks.
 
+## Integration
+
+Each example below is copied from the store reference app, which builds with
+this package. Names that start with `#app/` are that app's own files.
+
+### Install
+
+```bash Terminal
+elements install @elements/store-inventory
+```
+
+The build applies the package's migration, which creates the
+`storeInventory` schema.
+
+### Config
+
+```jsoc config.jsoc
+storeInventory: {
+  path: "/b/inventory",
+  lowStockAt: 5,
+  reservationMinutes: 30,
+},
+```
+
+No key is a secret and each has a default, listed under Configuration, so the
+same block serves development and production.
+
+### Setup
+
+```ts setup/packages.ts
+import config from "#config";
+import * as storeInventory from "@elements/store-inventory";
+import { authorizeInventory } from "#app/shared/store-guard";
+import { currentUserId, describeVariants, findVariants } from "#app/shared/wiring";
+
+// Inventory counts variants by id, and asks the catalog what they are called.
+storeInventory.configure(config.storeInventory, {
+  authorize: authorizeInventory,
+  describeVariants,
+  findVariants,
+  currentUserId,
+});
+```
+
+The `authorize` hook returns `true` to allow an action. The store app keeps
+one row of roles for each action:
+
+```ts app/shared/store-guard.ts
+import * as auth from "@elements/auth";
+import { StoreInventoryAction } from "@elements/store-inventory/models";
+import { STAFF } from "./access";
+
+const ANYONE = "anyone";
+const SIGNED_IN = "signed in";
+
+type Rule = string[] | typeof ANYONE | typeof SIGNED_IN;
+
+const INVENTORY: Record<StoreInventoryAction, Rule> = {
+  [StoreInventoryAction.Read]: STAFF,
+  [StoreInventoryAction.Adjust]: STAFF,
+};
+
+/* True when the current session passes a rule. It throws when it does not. */
+function passes(rule: Rule): boolean {
+  if (rule === ANYONE) {
+    return true;
+  }
+
+  if (rule === SIGNED_IN) {
+    auth.requireUser();
+
+    return true;
+  }
+
+  auth.requireRoles(rule);
+
+  return true;
+}
+
+/** @server */
+export function authorizeInventory(action: StoreInventoryAction): boolean {
+  return passes(INVENTORY[action]);
+}
+```
+
+`STAFF` is `["staff"]`, exported from the app's `app/shared/access.ts`.
+`auth.requireUser` and `auth.requireRoles` are functions of `@elements/auth`.
+They throw `AuthError` when nobody is signed in and `ForbiddenError` when a
+role is missing. `ANYONE` and `SIGNED_IN` are for the actions of the app's
+other store packages, whose tables are in the same file.
+
+### Routes
+
+```ts index.ts
+import * as storeInventory from "@elements/store-inventory";
+import inventory from "#app/pages/b/inventory";
+
+app.route("/b/inventory", inventory);
+
+// A hold on stock lasts as long as a payment page does. This lets go of the
+// holds of shoppers who never came back, so the units can be bought again.
+app.cron("every 1m", "release expired stock holds", () => storeInventory.releaseExpired());
+```
+
+The wrapper page calls the package's `load` and puts the package's template
+in the app's layout:
+
+```ts app/pages/b/inventory/index.ts
+import { Request, Response } from "@elements/app";
+import load from "@elements/store-inventory/pages/inventory";
+import { shellFor } from "#app/shared/shell";
+import html from "./template";
+
+export default function route(req: Request, res: Response) {
+  return new html({
+    shell: shellFor(req),
+    // The heading is the page's name in the sidebar.
+    data: { ...load(req, res), title: "Inventory" },
+  });
+}
+```
+
+```ehtml app/pages/b/inventory/template.ehtml
+import "./style.css";
+import favicon from "#app/shared/assets/favicons/favicon.svg";
+import type { InventoryData } from "@elements/store-inventory/pages/inventory";
+import { Inventory } from "@elements/store-inventory/pages/inventory/template";
+import { Shell } from "#app/shared/site";
+import { SiteLayout } from "#app/shared/templates/site-layout";
+
+<html lang="en" class="page-b-inventory" (
+  shell: Shell = { sidebarOpen: true, userName: "", owner: false },
+  data: InventoryData,
+)>
+  <head>
+    <title>{data.title} | Store</title>
+    <link rel="icon" type="image/svg+xml" href={favicon} />
+  </head>
+  <body>
+    <SiteLayout {shell} active="inventory">
+      <Inventory {data} />
+    </SiteLayout>
+  </body>
+</html>
+```
+
+### Menu
+
+The menu is the `AREAS` list of the app's
+`app/shared/templates/site-layout/index.ehtml`. The inventory's entry:
+
+```ts app/shared/templates/site-layout/index.ehtml
+{ page: "inventory", label: "Inventory", href: "/b/inventory", icon: "list-checks" },
+```
+
+### Connections
+
+The functions below are in the store app's `app/shared/wiring.ts`, which
+imports each package under its name:
+
+```ts app/shared/wiring.ts
+import * as auth from "@elements/auth";
+import * as storeCatalog from "@elements/store-catalog";
+import type { VariantSummary } from "@elements/store-catalog/models";
+import * as storeInventory from "@elements/store-inventory";
+import { OutOfStockError } from "@elements/store-inventory";
+import type { VariantDescription } from "@elements/store-inventory/models";
+import type { Order } from "@elements/store-orders/models";
+```
+
+**`@elements/store-catalog`, through `describeVariants` and `findVariants`.**
+The inventory stores a variant's id. The catalog knows the variant's title,
+SKU and photo, and searches them:
+
+```ts app/shared/wiring.ts
+/* "Round Dutch Oven, 5.5 qt / Moss", or the product's title alone when it has no options. */
+function fullTitle(variant: VariantSummary): string {
+  if (variant.variantTitle === "") {
+    return variant.productTitle;
+  }
+
+  return `${variant.productTitle}, ${variant.variantTitle}`;
+}
+
+export function findVariants(query: string): string[] {
+  return storeCatalog.findVariantIds(query);
+}
+
+export function describeVariants(variantIds: string[]): VariantDescription[] {
+  return storeCatalog.variantsById(variantIds).map((variant) => {
+    return {
+      variantId: variant.variantId,
+      title: fullTitle(variant),
+      sku: variant.sku,
+      photoUrl: variant.photoUrl,
+    };
+  });
+}
+```
+
+The catalog asks the inventory in return: its `availability` hook is
+`(variantIds) => storeInventory.available(variantIds)`.
+
+**`@elements/auth`, through `currentUserId`.** `receive`, `adjust` and
+`restock` store the signed-in user's id on the movement they write:
+
+```ts app/shared/wiring.ts
+export function currentUserId(): string | null {
+  return auth.currentUser()?.id ?? null;
+}
+```
+
+**`@elements/store-orders`, from its `onPlaced`, `onPaid`, `onCanceled` and
+`onRefunded` hooks.** A placed order holds its units, a paid order sells
+them, a canceled order lets them go, and a refund puts units back when its
+`restocked` is true. The store app passes `holdStock` as
+`onPlaced` and `orderCanceled` as `onCanceled`, calls `sellStock` in its
+`onPaid` hook, and calls `storeInventory.restock` in its `onRefunded` hook:
+
+```ts app/shared/wiring.ts
+/** An order was placed and is not paid yet: its units are held for the life of the payment. */
+export function holdStock(order: Order): void {
+  const lines = order.lines.map((line) => {
+    return { variantId: line.variantId, quantity: line.quantity };
+  });
+
+  storeInventory.reserve(order.id, lines, { at: order.placedAt });
+}
+
+/*
+ * The held units of an order become sold. A payment that arrives after the
+ * hold ran out finds nothing held, so the units are held again and sold. If
+ * someone else bought the last one in between, the order stays paid and the
+ * shelf stays as it is: the merchant sees an order they cannot ship in full
+ * and refunds the line.
+ */
+function sellStock(order: Order, at: Date): void {
+  if (storeInventory.commit(order.id, { at }) > 0) {
+    return;
+  }
+
+  try {
+    holdStock(order);
+    storeInventory.commit(order.id, { at });
+  } catch (error) {
+    if (!(error instanceof OutOfStockError)) {
+      throw error;
+    }
+  }
+}
+
+/** An unpaid order was canceled: its held units are let go. */
+export function orderCanceled(order: Order): void {
+  storeInventory.release(order.id);
+}
+```
+
+The README of `@elements/store-orders` shows the `onPaid` and `onRefunded`
+hooks in full.
+
+**`@elements/store-cart` and `@elements/metrics-store`.** The cart's
+`resolveLines` hook calls `storeInventory.available` for how many of each
+line can be bought, and the metrics' `stock` hook calls
+`storeInventory.stockLevels()`. Each package's README shows its hook.
+
 ## Tables
 
 The tables are in the `storeInventory` Postgres schema. The build applies the
@@ -22,11 +287,6 @@ migration in `src/migrations/` when the app installs the package.
 Each table also has `id`, `createdAt` and `updatedAt`, and a trigger that
 sets `updatedAt` on an update. A movement is never updated, so its
 `updatedAt` stays equal to its `createdAt`.
-
-| Postgres type | TypeScript `enum` | Values |
-|---|---|---|
-| `storeInventory.movementKind` | `MovementKind` | `received`, `adjusted`, `reserved`, `released`, `sold`, `returned` |
-| `storeInventory.reservationStatus` | `ReservationStatus` | `open`, `committed`, `released` |
 
 The units on hand are the sum of the `received`, `adjusted`, `sold` and
 `returned` movements of a variant. The units available are the sum of all of
@@ -48,45 +308,26 @@ What the database holds:
   before they check, which is why two buyers cannot both hold the last unit.
 - A movement is never updated. A correction is a new movement.
 
-## configure
+## Enums
 
-Call it in the app's `setup/packages.ts`.
+| Postgres type | TypeScript `enum` | Values |
+|---|---|---|
+| `storeInventory.movementKind` | `MovementKind` | `received`, `adjusted`, `reserved`, `released`, `sold`, `returned` |
+| `storeInventory.reservationStatus` | `ReservationStatus` | `open`, `committed`, `released` |
 
-```ts
-import config from "#config";
-import * as storeInventory from "@elements/store-inventory";
-import { StoreInventoryAction } from "@elements/store-inventory";
+## Configuration
 
-storeInventory.configure(config.storeInventory, {
-  authorize: (action) => {
-    switch (action) {
-      case StoreInventoryAction.Read:
-        return hasRole("staff");
-
-      case StoreInventoryAction.Adjust:
-        return hasRole("admin");
-    }
-
-    return false;
-  },
-  describeVariants: (variantIds) => {
-    return variantsById(variantIds).map((variant) => ({
-      variantId: variant.variantId,
-      title: `${variant.productTitle} ${variant.variantTitle}`.trim(),
-      sku: variant.sku,
-      photoUrl: variant.photoUrl,
-    }));
-  },
-  findVariants: (query) => searchVariants(query).map((variant) => variant.variantId),
-  currentUserId: () => (session.isLoggedIn() ? session.userId() : null),
-});
-```
+`configure(opts?: StoreInventoryOptions, hooks?: StoreInventoryHooks): void`
+is called in the app's `setup/packages.ts`. "Integration" above shows the
+call.
 
 | Option | Type | Default | What it sets |
 |---|---|---|---|
 | `path` | `string` | `"/inventory"` | The path the app routes the inventory page at. |
 | `lowStockAt` | `number` | `5` | A variant with this many units available, or fewer, is low. |
 | `reservationMinutes` | `number` | `30` | How long `reserve` holds stock when it is given no `expiresAt`. |
+
+## Hooks
 
 | Hook | Type | What it does |
 |---|---|---|
@@ -102,6 +343,8 @@ runs `describeVariantsAsync`, `findVariants` runs `findVariantsAsync` and
 `actingUserId` runs `actingUserIdAsync`, which calls `currentUserId`. The
 build awaits every call, up to the route.
 
+## Permissions
+
 | `StoreInventoryAction` | Guards |
 |---|---|
 | `Read` | The inventory page's `load`, and `variantMovements`. |
@@ -110,10 +353,10 @@ build awaits every call, up to the route.
 The stock functions below do not call `authorize`. An app calls them from its
 own hooks, such as the orders package's `onPlaced` and `onPaid`.
 
-## Functions
+## Exports
 
 All are server functions, exported from `@elements/store-inventory`. Each
-write that takes `at` uses it as the instant of the movement, so a seed can
+write that takes `at` dates its movement at that instant, so a seed can
 write dated history. Left out, it is now.
 
 | Function | What it does |
@@ -149,9 +392,11 @@ returns 25 movements after the offset as `{ movements, more }`.
 
 ## Pages
 
-| Folder | Tag | Data type | Route it at | `load` reads | Menu label | Icon |
-|---|---|---|---|---|---|---|
-| `pages/inventory` | `<Inventory>` | `InventoryData` | `/inventory` | query `q` (search words), `low` (`1` for low stock only) and `page` | Inventory | `list-checks` |
+| Folder | Tag | Data type | Route | `load` reads |
+|---|---|---|---|---|
+| `pages/inventory` | `<Inventory>` | `InventoryData` | the `path` option | query `q` (search words), `low` (`1` for low stock only) and `page` |
+
+The menu entry and the wrapper page are under "Integration".
 
 The page lists the variants that have a movement, 25 to a page, the ones
 with the fewest units available first: title, SKU, available, on hand,
@@ -166,43 +411,3 @@ does not allow `Adjust` gets the list without the Adjust buttons.
 
 A variant appears once it has a movement, so an app receives stock for a new
 variant with `receive`.
-
-```ts
-// app/pages/inventory/index.ts
-import { Request, Response } from "@elements/app";
-import load from "@elements/store-inventory/pages/inventory";
-import html from "./template";
-
-export default function route(req: Request, res: Response) {
-  return new html({ data: load(req, res) });
-}
-```
-
-```ehtml
-// app/pages/inventory/template.ehtml
-import type { InventoryData } from "@elements/store-inventory/pages/inventory";
-import { Inventory } from "@elements/store-inventory/pages/inventory/template";
-
-<html lang="en" (data: InventoryData)>
-  <head>
-    <title>{data.title}</title>
-  </head>
-  <body>
-    <main class="page-shell">
-      <Inventory {data} />
-    </main>
-  </body>
-</html>
-```
-
-## Connecting it to orders and the catalog
-
-```ts
-// in the orders package's hooks
-onPlaced: (order) => storeInventory.reserve(order.id, order.lines),
-onPaid: (order) => storeInventory.commit(order.id),
-onCanceled: (order) => storeInventory.release(order.id),
-
-// in the catalog package's hooks
-availability: (variantIds) => storeInventory.available(variantIds),
-```

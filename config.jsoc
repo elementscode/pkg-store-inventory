@@ -1,5 +1,6 @@
 {
   name: "@elements/store-inventory",
+  description: "Stock counts for a store: a record of every stock movement of each variant, holds on stock for unpaid orders, and the merchant's inventory page.",
   version: "0.1.0",
 
   package: {
