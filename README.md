@@ -11,8 +11,8 @@ the two with hooks.
 
 ## Integration
 
-Each example below is copied from the store reference app, which builds with
-this package. Names that start with `#app/` are that app's own files.
+Each example below is copied from the store scaffold, which builds with
+this package. Names that start with `#app/` are that scaffold's own files.
 
 ### Install
 
@@ -23,7 +23,7 @@ elements install @elements/store-inventory
 The build applies the package's migration, which creates the
 `storeInventory` schema.
 
-### Config
+### Config Keys
 
 ```jsoc config.jsoc
 storeInventory: {
@@ -53,7 +53,7 @@ storeInventory.configure(config.storeInventory, {
 });
 ```
 
-The `authorize` hook returns `true` to allow an action. The store app keeps
+The `authorize` hook returns `true` to allow an action. The store scaffold keeps
 one row of roles for each action:
 
 ```ts app/shared/store-guard.ts
@@ -164,9 +164,9 @@ The menu is the `AREAS` list of the app's
 { page: "inventory", label: "Inventory", href: "/b/inventory", icon: "list-checks" },
 ```
 
-### Connections
+### Hooks
 
-The functions below are in the store app's `app/shared/wiring.ts`, which
+The functions below are in the store scaffold's `app/shared/wiring.ts`, which
 imports each package under its name:
 
 ```ts app/shared/wiring.ts
@@ -224,7 +224,7 @@ export function currentUserId(): string | null {
 **`@elements/store-orders`, from its `onPlaced`, `onPaid`, `onCanceled` and
 `onRefunded` hooks.** A placed order holds its units, a paid order sells
 them, a canceled order lets them go, and a refund puts units back when its
-`restocked` is true. The store app passes `holdStock` as
+`restocked` is true. The store scaffold passes `holdStock` as
 `onPlaced` and `orderCanceled` as `onCanceled`, calls `sellStock` in its
 `onPaid` hook, and calls `storeInventory.restock` in its `onRefunded` hook:
 
