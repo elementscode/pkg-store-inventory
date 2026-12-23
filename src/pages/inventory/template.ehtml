@@ -249,7 +249,7 @@ function quantityClass(movement: Movement): string {
   <div class="store-inventory stack is-xl">
     <PageHeader
       label="Store"
-      title="Inventory"
+      title={data.title}
       description="Units on hand, held for orders and available to sell, lowest first."
     />
 
