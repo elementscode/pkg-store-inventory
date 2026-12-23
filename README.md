@@ -95,7 +95,12 @@ storeInventory.configure(config.storeInventory, {
 | `findVariants` | `(query: string) => string[] \| Promise<string[]>` | The ids of the variants whose title or SKU matches the words typed in the page's search. The titles belong to the app, so the app searches them and the page reads the stock of those ids. With no hook the page has no search field. |
 | `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in user. `receive`, `adjust` and `restock` store it on the movement. With no hook the movement has no user. |
 
-Every hook may be async. The package waits for each one.
+Every hook may be async. The package waits for each one. It calls each hook
+in one function, and that function is an `Async` function behind a
+`@redirect` build tag: `authorize` runs `authorizeAsync`, `describeVariants`
+runs `describeVariantsAsync`, `findVariants` runs `findVariantsAsync` and
+`actingUserId` runs `actingUserIdAsync`, which calls `currentUserId`. The
+build awaits every call, up to the route.
 
 | `StoreInventoryAction` | Guards |
 |---|---|

@@ -79,39 +79,29 @@ export function storeInventoryOptions(): Required<StoreInventoryOptions> {
 }
 
 /**
- * Returns the value of a hook that may be async. A hook the app passes can
- * query the database, and the build then makes it async. The build awaits
- * this call, so the functions that call hooks are written like the rest of
- * the package, without `await`.
- *
- * @redirect to=settleAsync
- */
-export function settle<T>(value: T | Promise<T>): T {
-  return value as T;
-}
-
-export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
-  return await value;
-}
-
-/**
  * Throws a ForbiddenError unless the app's `authorize` hook returns true
  * for the action. The package decides: a missing hook, false, no return
  * value or any other value refuses. An error the hook throws passes through
  * unchanged. The hook's answer is waited for, so a hook that reads the
  * user's roles from the database refuses before anything is loaded or
- * written.
+ * written. The build sends each call to authorizeAsync and awaits it.
  *
  * @server
+ * @redirect to=authorizeAsync
  */
 export function authorize(action: StoreInventoryAction): void {
+  throw new Error("@elements/store-inventory: authorize() is called through authorizeAsync().");
+}
+
+/** @server */
+export async function authorizeAsync(action: StoreInventoryAction): Promise<void> {
   if (!hooks.authorize) {
     throw new ForbiddenError(
       "@elements/store-inventory: pass an authorize function to storeInventory.configure().",
     );
   }
 
-  if (settle(hooks.authorize(action)) !== true) {
+  if ((await hooks.authorize(action)) !== true) {
     throw new ForbiddenError();
   }
 }
@@ -119,15 +109,26 @@ export function authorize(action: StoreInventoryAction): void {
 /**
  * What the app's `describeVariants` hook says about each variant, in the
  * order of the ids. A variant the hook leaves out, and every variant when
- * no hook was passed, has its id as its title.
+ * no hook was passed, has its id as its title. The build sends each call to
+ * describeVariantsAsync and awaits it.
  *
  * @server
+ * @redirect to=describeVariantsAsync
  */
 export function describeVariants(variantIds: string[]): VariantDescription[] {
+  throw new Error(
+    "@elements/store-inventory: describeVariants() is called through describeVariantsAsync().",
+  );
+}
+
+/** @server */
+export async function describeVariantsAsync(
+  variantIds: string[],
+): Promise<VariantDescription[]> {
   const described = new Map<string, VariantDescription>();
 
   if (hooks.describeVariants && variantIds.length > 0) {
-    for (const each of settle(hooks.describeVariants(variantIds))) {
+    for (const each of await hooks.describeVariants(variantIds)) {
       described.set(each.variantId, each);
     }
   }
@@ -149,28 +150,46 @@ export function canFindVariants(): boolean {
 
 /**
  * The ids of the variants the app's `findVariants` hook matches to the
- * search words. With no hook nothing matches.
+ * search words. With no hook nothing matches. The build sends each call to
+ * findVariantsAsync and awaits it.
  *
  * @server
+ * @redirect to=findVariantsAsync
  */
 export function findVariants(query: string): string[] {
+  throw new Error(
+    "@elements/store-inventory: findVariants() is called through findVariantsAsync().",
+  );
+}
+
+/** @server */
+export async function findVariantsAsync(query: string): Promise<string[]> {
   if (!hooks.findVariants) {
     return [];
   }
 
-  return settle(hooks.findVariants(query));
+  return await hooks.findVariants(query);
 }
 
 /**
  * The id of the signed-in user from the app's `currentUserId` hook, or null
- * when no hook was passed.
+ * when no hook was passed. The build sends each call to actingUserIdAsync
+ * and awaits it.
  *
  * @server
+ * @redirect to=actingUserIdAsync
  */
 export function actingUserId(): string | null {
+  throw new Error(
+    "@elements/store-inventory: actingUserId() is called through actingUserIdAsync().",
+  );
+}
+
+/** @server */
+export async function actingUserIdAsync(): Promise<string | null> {
   if (!hooks.currentUserId) {
     return null;
   }
 
-  return settle(hooks.currentUserId()) ?? null;
+  return (await hooks.currentUserId()) ?? null;
 }
