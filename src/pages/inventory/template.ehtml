@@ -1,0 +1,370 @@
+import "./style.css";
+import type { InventoryData, InventoryFilter, InventoryRow } from "./index";
+import { Badge } from "@elements/ui/badge";
+import { Button } from "@elements/ui/button";
+import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
+import { Empty } from "@elements/ui/empty";
+import { Field } from "@elements/ui/field";
+import { Input } from "@elements/ui/input";
+import { Label } from "@elements/ui/label";
+import { NumberInput } from "@elements/ui/number-input";
+import { Sheet, SheetBody } from "@elements/ui/sheet";
+import { Switch } from "@elements/ui/switch";
+import { Table, TableCell, TableHead } from "@elements/ui/table";
+import { Movement, kindName, signedQuantity } from "../../models";
+import { adjustStock, variantMovements } from "../../rpc";
+
+/**
+ * The change being made to one variant. open is whether the dialog that
+ * holds the form is showing. delta is the units to add, or with a minus
+ * sign to take away, and is null while the field is empty.
+ */
+interface AdjustForm {
+  open: boolean;
+  variantId: string;
+  title: string;
+  available: number;
+  delta: number | null;
+  note: string;
+  saving: boolean;
+  error: string;
+}
+
+function blankForm(): AdjustForm {
+  return {
+    open: false,
+    variantId: "",
+    title: "",
+    available: 0,
+    delta: null,
+    note: "",
+    saving: false,
+    error: "",
+  };
+}
+
+/** The movements of one variant, in the sheet a row opens. */
+interface HistoryView {
+  open: boolean;
+  title: string;
+  sku: string;
+  loading: boolean;
+  error: string;
+  movements: Movement[];
+}
+
+function blankHistory(): HistoryView {
+  return {
+    open: false,
+    title: "",
+    sku: "",
+    loading: false,
+    error: "",
+    movements: [],
+  };
+}
+
+const whenFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
+
+/* The rows the search and the low switch leave. The search matches every
+   typed word against the title and the SKU. */
+function shown(rows: InventoryRow[], filter: InventoryFilter): InventoryRow[] {
+  const words = filter.query.toLowerCase().split(/\s+/).filter((word) => word !== "");
+
+  return rows.filter((row) => {
+    if (filter.lowOnly && !row.low) {
+      return false;
+    }
+
+    const text = `${row.title} ${row.sku}`.toLowerCase();
+
+    return words.every((word) => text.includes(word));
+  });
+}
+
+function summary(rows: InventoryRow[]): string {
+  const low = rows.filter((row) => row.low).length;
+  const variants = rows.length === 1 ? "1 variant" : `${rows.length} variants`;
+
+  return `${variants}, ${low} low on stock`;
+}
+
+function statusName(row: InventoryRow): string {
+  if (row.available <= 0) {
+    return "Sold out";
+  }
+
+  if (row.low) {
+    return "Low";
+  }
+
+  return "In stock";
+}
+
+function statusVariant(row: InventoryRow): "danger" | "warning" | "neutral" {
+  if (row.available <= 0) {
+    return "danger";
+  }
+
+  if (row.low) {
+    return "warning";
+  }
+
+  return "neutral";
+}
+
+/* Opens the dialog for a variant, with an empty form. */
+function startAdjust(form: AdjustForm, row: InventoryRow): void {
+  Object.assign(form, blankForm());
+  form.variantId = row.variantId;
+  form.title = row.title;
+  form.available = row.available;
+  form.open = true;
+}
+
+/* "12 available now, 9 after this change." */
+function result(form: AdjustForm): string {
+  return `${form.available} available now, ${form.available + (form.delta ?? 0)} after this change.`;
+}
+
+/* Saves the change, then puts the new counts in the variant's row. */
+function save(rows: InventoryRow[], form: AdjustForm): void {
+  if (form.delta === null || form.delta === 0) {
+    form.error = "Enter the units to add, or a minus number to take away.";
+
+    return;
+  }
+
+  form.saving = true;
+  form.error = "";
+
+  try {
+    const level = adjustStock(form.variantId, form.delta, form.note);
+    const row = rows.find((each) => each.variantId === level.variantId);
+
+    if (row) {
+      Object.assign(row, level);
+    }
+
+    /* The fields keep what was saved while the dialog closes, so nothing
+       in it changes on the way out. */
+    form.open = false;
+  } catch (e) {
+    form.error = (e as Error).message;
+  }
+
+  form.saving = false;
+}
+
+/* Opens the sheet for a variant and loads its movements. */
+function openHistory(history: HistoryView, row: InventoryRow): void {
+  history.title = row.title;
+  history.sku = row.sku;
+  history.movements = [];
+  history.error = "";
+  history.loading = true;
+  history.open = true;
+
+  try {
+    history.movements = variantMovements(row.variantId);
+  } catch (e) {
+    history.error = (e as Error).message;
+  }
+
+  history.loading = false;
+}
+
+function when(movement: Movement): string {
+  return whenFormat.format(new Date(movement.occurredAt));
+}
+
+function quantityClass(movement: Movement): string {
+  if (movement.quantity > 0) {
+    return "store-inventory-up";
+  }
+
+  return "store-inventory-down";
+}
+
+/**
+ * The whole content of the inventory page: every variant that has stock
+ * movements with its title, SKU, units on hand, reserved and available and
+ * a mark when it is low, a search and a low only switch, an Adjust button
+ * that opens a dialog for the change and a note, and a title that opens the
+ * movement history of its variant in a sheet. data is what load() returns.
+ */
+<Inventory (
+  data: InventoryData,
+  private form: AdjustForm = blankForm(),
+  private history: HistoryView = blankHistory(),
+)>
+  <div class="store-inventory stack is-xl">
+    <header class="stack is-xs">
+      <p class="eyebrow">Store</p>
+      <h1>Inventory</h1>
+      <p class="lede">{summary(data.rows)}</p>
+    </header>
+
+    <Empty
+      e:if={data.rows.length === 0}
+      variant="outline"
+      title="No stock yet."
+      description="A variant is listed here once stock is received for it."
+    />
+
+    <div e:else class="stack is-md">
+      <div class="cluster is-lg">
+        <Input
+          type="search"
+          name="q"
+          class="store-inventory-search"
+          value={data.filter.query}
+          placeholder="Search by title or SKU"
+          aria-label="Search by title or SKU"
+        />
+
+        <Label>
+          <Switch name="low" checked={data.filter.lowOnly} /> Low stock only
+        </Label>
+      </div>
+
+      <Table label="Inventory">
+        <table>
+          <thead>
+            <tr>
+              <TableHead>Variant</TableHead>
+              <TableHead>SKU</TableHead>
+              <TableHead align="end">On hand</TableHead>
+              <TableHead align="end">Reserved</TableHead>
+              <TableHead align="end">Available</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead e:if={data.canAdjust} align="end">
+                <span class="sr-only">Adjust</span>
+              </TableHead>
+            </tr>
+          </thead>
+          <tbody>
+            <tr e:for={row of shown(data.rows, data.filter)} e:key={(each) => each.variantId}>
+              <TableCell>
+                <div class="store-inventory-variant">
+                  <span class="store-inventory-photo">
+                    <img
+                      e:if={row.photoUrl !== null}
+                      src={row.photoUrl}
+                      alt=""
+                      width="32"
+                      height="40"
+                      loading="lazy"
+                    >
+                  </span>
+                  <Button
+                    variant="link"
+                    class="store-inventory-history"
+                    title="Show the movement history"
+                    onclick={() => openHistory(history, row)}
+                  >
+                    {row.title}
+                  </Button>
+                </div>
+              </TableCell>
+              <TableCell class="store-inventory-sku">{row.sku}</TableCell>
+              <TableCell align="end">{row.onHand}</TableCell>
+              <TableCell align="end">{row.reserved}</TableCell>
+              <TableCell align="end">{row.available}</TableCell>
+              <TableCell>
+                <Badge variant={statusVariant(row)}>{statusName(row)}</Badge>
+              </TableCell>
+              <TableCell e:if={data.canAdjust} align="end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="store-inventory-adjust"
+                  onclick={() => startAdjust(form, row)}
+                >
+                  Adjust
+                </Button>
+              </TableCell>
+            </tr>
+            <tr e:if={shown(data.rows, data.filter).length === 0}>
+              <TableCell colspan={7} class="store-inventory-none">No variant matches.</TableCell>
+            </tr>
+          </tbody>
+        </table>
+      </Table>
+    </div>
+
+    <Dialog
+      e:if={data.canAdjust}
+      open={form.open}
+      title="Adjust stock"
+      description={form.title}
+      size="sm"
+      triggers=".store-inventory-adjust"
+    >
+      <form class="store-inventory-form" onsubmit={() => save(data.rows, form)}>
+        <div class="stack is-sm">
+          <Field label="Units to add or take away" error={form.error}>
+            <NumberInput
+              name="delta"
+              value={form.delta}
+              min={-form.available}
+              step={1}
+              placeholder="0"
+            />
+          </Field>
+
+          <Field label="Note">
+            <Input name="note" value={form.note} placeholder="Counted on the shelf" />
+          </Field>
+
+          <p class="store-inventory-result">{result(form)}</p>
+        </div>
+
+        <DialogFooter>
+          <DialogClose><Button variant="outline">Cancel</Button></DialogClose>
+          <Button type="submit" variant="primary" loading={form.saving}>Save</Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
+
+    <Sheet
+      open={history.open}
+      side="right"
+      size="lg"
+      title={history.title}
+      description={history.sku}
+    >
+      <SheetBody>
+        <p e:if={history.loading} class="store-inventory-history-note">Loading the movements.</p>
+        <p e:elseif={history.error !== ""} class="store-inventory-history-error" role="alert">
+          {history.error}
+        </p>
+        <p e:elseif={history.movements.length === 0} class="store-inventory-history-note">
+          No movements yet.
+        </p>
+        <Table e:else label="Movement history">
+          <table>
+            <thead>
+              <tr>
+                <TableHead>When</TableHead>
+                <TableHead>Movement</TableHead>
+                <TableHead align="end">Units</TableHead>
+                <TableHead>Note</TableHead>
+              </tr>
+            </thead>
+            <tbody>
+              <tr e:for={movement of history.movements}>
+                <TableCell>{when(movement)}</TableCell>
+                <TableCell>{kindName(movement.kind)}</TableCell>
+                <TableCell align="end" class={quantityClass(movement)}>
+                  {signedQuantity(movement.quantity)}
+                </TableCell>
+                <TableCell wrap>{movement.note ?? ""}</TableCell>
+              </tr>
+            </tbody>
+          </table>
+        </Table>
+      </SheetBody>
+    </Sheet>
+  </div>
+</Inventory>

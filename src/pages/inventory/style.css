@@ -1,0 +1,78 @@
+/* Rules go in the templates layer, so an app's overrides layer restyles
+   them without editing the package. Only @elements/ui tokens are used. */
+@layer templates {
+  /* The search takes the width it is given and the switch stays beside it. */
+  .store-inventory-search {
+    flex: 1 1 16rem;
+    max-width: 24rem;
+  }
+
+  /* A photo and a title on one line. */
+  .store-inventory-variant {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  /* The box holds its place before the photo loads, and for a variant with
+     no photo. */
+  .store-inventory-photo {
+    flex: none;
+    width: var(--space-8);
+    aspect-ratio: 4 / 5;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--bg-soft);
+  }
+
+  .store-inventory-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* A SKU is set apart so it does not read as a count. */
+  .store-inventory-sku {
+    color: var(--ink-soft);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+
+  .store-inventory-none {
+    color: var(--ink-soft);
+  }
+
+  /* The fields and the buttons of the dialog's form, spaced like the
+     dialog's own parts. */
+  .store-inventory-form {
+    display: grid;
+    gap: var(--dialog-gap);
+  }
+
+  /* What the change comes to. It is always one line, so the dialog keeps
+     its size as the number changes. */
+  .store-inventory-result {
+    margin: 0;
+    color: var(--ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .store-inventory-history-note {
+    margin: 0;
+    color: var(--ink-soft);
+  }
+
+  .store-inventory-history-error {
+    margin: 0;
+    color: var(--danger-ink);
+  }
+
+  .store-inventory-up {
+    color: var(--success-ink);
+  }
+
+  .store-inventory-down {
+    color: var(--danger-ink);
+  }
+}
