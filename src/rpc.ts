@@ -1,6 +1,9 @@
 import { authorize } from "./configure";
-import { Movement, StockLevel, StoreInventoryAction } from "./models";
+import { MovementPage, StockLevel, StoreInventoryAction } from "./models";
 import { adjust, movementsOf, stockLevels } from "./services";
+
+/** How many movements the history reads at a time. */
+const HISTORY_PAGE_SIZE = 25;
 
 /**
  * Changes the stock of a variant by a number of units, with a note, from
@@ -17,13 +20,20 @@ export function adjustStock(variantId: string, delta: number, note: string): Sto
 }
 
 /**
- * The last hundred movements of a variant, newest first, for the history
- * the inventory page opens.
+ * Twenty five movements of a variant, newest first, after skipping offset
+ * of them, for the history the inventory page opens. more is whether older
+ * movements are left, which it learns by reading one row past the page.
  *
  * @rpc
  */
-export function variantMovements(variantId: string): Movement[] {
+export function variantMovements(variantId: string, offset: number = 0): MovementPage {
   authorize(StoreInventoryAction.Read);
 
-  return movementsOf(variantId, 100);
+  const skipped = Math.max(0, Math.floor(offset) || 0);
+  const movements = movementsOf(variantId, HISTORY_PAGE_SIZE + 1, skipped);
+
+  return {
+    movements: movements.slice(0, HISTORY_PAGE_SIZE),
+    more: movements.length > HISTORY_PAGE_SIZE,
+  };
 }

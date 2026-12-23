@@ -1,10 +1,13 @@
 /* Rules go in the templates layer, so an app's overrides layer restyles
    them without editing the package. Only @elements/ui tokens are used. */
 @layer templates {
-  /* The search takes the width it is given and the switch stays beside it. */
-  .store-inventory-search {
-    flex: 1 1 16rem;
-    max-width: 24rem;
+  /* The low stock filter is as tall as the search beside it, so its box
+     and its words sit on the search's middle line. */
+  .store-inventory-low {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-height);
   }
 
   /* A photo and a title on one line. */
@@ -32,15 +35,44 @@
     object-fit: cover;
   }
 
+  /* The title over the SKU. The column is never narrower than a short
+     title, and a long title wraps in a narrow window so the counts stay
+     in view. */
+  .store-inventory-name {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-1);
+    min-width: 9rem;
+  }
+
+  .store-inventory-history {
+    height: auto;
+    white-space: normal;
+    text-align: start;
+  }
+
   /* A SKU is set apart so it does not read as a count. */
   .store-inventory-sku {
     color: var(--ink-soft);
     font-family: var(--font-mono);
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
   }
 
-  .store-inventory-none {
+  /* The count the list is ordered by, and the one a person sells from. */
+  .store-inventory-available {
+    font-weight: var(--weight-semibold);
+  }
+
+  /* What a movement was, over when it happened, so the units stay in view
+     in a narrow sheet. */
+  .store-inventory-movement {
+    display: grid;
+    gap: var(--space-1);
+  }
+
+  .store-inventory-when {
     color: var(--ink-soft);
+    font-size: var(--text-xs);
   }
 
   /* The fields and the buttons of the dialog's form, spaced like the
@@ -58,14 +90,24 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* The history's table, then an error and the Show more button under it. */
+  .store-inventory-history-body {
+    display: grid;
+    gap: var(--space-4);
+  }
+
   .store-inventory-history-note {
-    margin: 0;
     color: var(--ink-soft);
   }
 
   .store-inventory-history-error {
     margin: 0;
     color: var(--danger-ink);
+  }
+
+  .store-inventory-history-more {
+    display: flex;
+    justify-content: center;
   }
 
   .store-inventory-up {

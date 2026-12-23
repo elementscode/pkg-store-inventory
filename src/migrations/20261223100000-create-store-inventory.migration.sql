@@ -44,9 +44,23 @@ exception
 end;
 $$;
 
+create or replace function storeInventory.touchUpdatedAt()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updatedAt = now();
+  return new;
+end;
+$$;
+
 create table if not exists storeInventory.movements (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
+
+  -- A movement is never changed, so this stays equal to createdAt. Every
+  -- table has the column.
+  updatedAt timestamptz not null default now(),
 
   -- The id of a storeCatalog.variants row. The catalog is another package,
   -- so there is no foreign key.
@@ -84,10 +98,15 @@ create table if not exists storeInventory.movements (
 
   -- A hold, its release, a sale and a return each belong to an order.
   constraint movementsReferenceNamed check (
-    kind in ('received', 'adjusted')
-    or reference is not null
+    reference is not null
+    or kind = 'received'
+    or kind = 'adjusted'
   )
 );
+
+create or replace trigger movementsTouchUpdatedAt
+  before update on storeInventory.movements
+  for each row execute function storeInventory.touchUpdatedAt();
 
 create index if not exists movementsVariantIdOccurredAt
   on storeInventory.movements (variantId, occurredAt desc);
@@ -152,6 +171,7 @@ create or replace trigger movementsCheckAvailable
 create table if not exists storeInventory.reservations (
   id uuid primary key default uuidGenerateV7(),
   createdAt timestamptz not null default now(),
+  updatedAt timestamptz not null default now(),
 
   -- The id of the record the units are held for in another package, such as
   -- a storeOrders.orders row.
@@ -175,6 +195,10 @@ create table if not exists storeInventory.reservations (
   constraint reservationsExpiresLater check (expiresAt > reservedAt),
   constraint reservationsEnded check ((status = 'open') = (endedAt is null))
 );
+
+create or replace trigger reservationsTouchUpdatedAt
+  before update on storeInventory.reservations
+  for each row execute function storeInventory.touchUpdatedAt();
 
 create index if not exists reservationsReference
   on storeInventory.reservations (reference);

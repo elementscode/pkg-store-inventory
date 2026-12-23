@@ -8,8 +8,10 @@ import {
   OutOfStockError,
   Reservation,
   ReserveOptions,
+  StockFilter,
   StockLevel,
   StockLine,
+  StockPage,
 } from "./models";
 
 interface VariantCount {
@@ -521,11 +523,93 @@ export function stockLevels(variantIds?: string[]): StockLevel[] {
 }
 
 /**
- * The movements of a variant, newest first.
+ * One page of stock levels, for a list that grows with the catalog. It
+ * reads pageSize variants and counts the ones the filter keeps. The
+ * variants with the fewest units available come first, and variants with
+ * the same count are in the order of their ids, so no two pages share a
+ * row.
  *
  * @server
  */
-export function movementsOf(variantId: string, limit: number = 50): Movement[] {
+export function stockPage(filter: StockFilter, page: number, pageSize: number): StockPage {
+  const lowStockAt = storeInventoryOptions().lowStockAt;
+  const everyVariant = filter.variantIds === undefined;
+  const variantIds = filter.variantIds ?? [];
+  const everyLevel = filter.lowOnly !== true;
+
+  const counted = db.query<{ total: number }>`
+    select count(*)::int as total
+    from (
+      select
+        variantId,
+        sum(quantity) as available
+      from storeInventory.movements
+      where
+        ${everyVariant}::boolean
+        or variantId = any(${variantIds}::uuid[])
+      group by variantId
+    ) as level
+    where
+      ${everyLevel}::boolean
+      or level.available <= ${lowStockAt}::int
+  `.all();
+
+  const total = counted[0].total;
+  const last = Math.max(1, Math.ceil(total / pageSize));
+  const read = Math.min(Math.max(1, Math.floor(page) || 1), last);
+
+  const rows = db.query<{ variantId: string; onHand: number; available: number }>`
+    select
+      level.variantId,
+      level.onHand,
+      level.available
+    from (
+      select
+        variantId,
+        coalesce(
+          sum(quantity) filter (where kind in ('received', 'adjusted', 'sold', 'returned')),
+          0
+        )::int as onHand,
+        sum(quantity)::int as available
+      from storeInventory.movements
+      where
+        ${everyVariant}::boolean
+        or variantId = any(${variantIds}::uuid[])
+      group by variantId
+    ) as level
+    where
+      ${everyLevel}::boolean
+      or level.available <= ${lowStockAt}::int
+    order by
+      level.available,
+      level.variantId
+    limit ${pageSize}
+    offset ${(read - 1) * pageSize}
+  `.all();
+
+  const levels = rows.map((row) => ({
+    variantId: row.variantId,
+    onHand: row.onHand,
+    available: row.available,
+    reserved: row.onHand - row.available,
+    lowStockAt,
+    low: row.available <= lowStockAt,
+  }));
+
+  return { levels, total, page: read, pageSize };
+}
+
+/**
+ * The movements of a variant, newest first: limit of them, after skipping
+ * offset. Movements at the same instant are in the order of their ids.
+ *
+ * @server
+ */
+export function movementsOf(
+  variantId: string,
+  limit: number = 50,
+  offset: number = 0,
+): Movement[] {
   return db.query<Movement>`
     select
       id,
@@ -542,6 +626,7 @@ export function movementsOf(variantId: string, limit: number = 50): Movement[] {
       occurredAt desc,
       id desc
     limit ${limit}
+    offset ${offset}
   `.all();
 }
 

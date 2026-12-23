@@ -1,17 +1,19 @@
 import "./style.css";
-import type { InventoryData, InventoryFilter, InventoryRow } from "./index";
+import type { InventoryData, InventoryRow } from "./index";
 import { Badge } from "@elements/ui/badge";
-import { Button } from "@elements/ui/button";
+import { Button, ButtonLink } from "@elements/ui/button";
+import { Checkbox } from "@elements/ui/checkbox";
 import { Dialog, DialogClose, DialogFooter } from "@elements/ui/dialog";
-import { Empty } from "@elements/ui/empty";
 import { Field } from "@elements/ui/field";
 import { Input } from "@elements/ui/input";
 import { Label } from "@elements/ui/label";
 import { NumberInput } from "@elements/ui/number-input";
+import { PageHeader } from "@elements/ui/page-header";
 import { Sheet, SheetBody } from "@elements/ui/sheet";
-import { Switch } from "@elements/ui/switch";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
-import { Movement, kindName, signedQuantity } from "../../models";
+import { TableFrame } from "@elements/ui/table-frame";
+import { ToolbarForm } from "@elements/ui/toolbar";
+import { Movement, inventoryUrl, kindName, signedQuantity } from "../../models";
 import { adjustStock, variantMovements } from "../../rpc";
 
 /**
@@ -43,12 +45,19 @@ function blankForm(): AdjustForm {
   };
 }
 
-/** The movements of one variant, in the sheet a row opens. */
+/**
+ * The movements of one variant, in the sheet a row opens. loading is true
+ * while the first movements are read, and loadingMore while older ones are.
+ * more is whether the variant has older movements than the ones shown.
+ */
 interface HistoryView {
   open: boolean;
+  variantId: string;
   title: string;
   sku: string;
   loading: boolean;
+  loadingMore: boolean;
+  more: boolean;
   error: string;
   movements: Movement[];
 }
@@ -56,9 +65,12 @@ interface HistoryView {
 function blankHistory(): HistoryView {
   return {
     open: false,
+    variantId: "",
     title: "",
     sku: "",
     loading: false,
+    loadingMore: false,
+    more: false,
     error: "",
     movements: [],
   };
@@ -66,27 +78,17 @@ function blankHistory(): HistoryView {
 
 const whenFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 
-/* The rows the search and the low switch leave. The search matches every
-   typed word against the title and the SKU. */
-function shown(rows: InventoryRow[], filter: InventoryFilter): InventoryRow[] {
-  const words = filter.query.toLowerCase().split(/\s+/).filter((word) => word !== "");
+/* "1 variant" or "340 variants": the count the filter keeps. */
+function summary(total: number): string {
+  if (total === 1) {
+    return "1 variant";
+  }
 
-  return rows.filter((row) => {
-    if (filter.lowOnly && !row.low) {
-      return false;
-    }
-
-    const text = `${row.title} ${row.sku}`.toLowerCase();
-
-    return words.every((word) => text.includes(word));
-  });
+  return `${total} variants`;
 }
 
-function summary(rows: InventoryRow[]): string {
-  const low = rows.filter((row) => row.low).length;
-  const variants = rows.length === 1 ? "1 variant" : `${rows.length} variants`;
-
-  return `${variants}, ${low} low on stock`;
+function filtered(data: InventoryData): boolean {
+  return data.filter.query !== "" || data.filter.lowOnly;
 }
 
 function statusName(row: InventoryRow): string {
@@ -124,11 +126,19 @@ function startAdjust(form: AdjustForm, row: InventoryRow): void {
 
 /* "12 available now, 9 after this change." */
 function result(form: AdjustForm): string {
-  return `${form.available} available now, ${form.available + (form.delta ?? 0)} after this change.`;
+  const after = form.available + (form.delta ?? 0);
+
+  return `${form.available} available now, ${after} after this change.`;
 }
 
-/* Saves the change, then puts the new counts in the variant's row. */
+/* Saves the change, then puts the new counts in the variant's row. A
+   change the store refuses, such as one that would take the available
+   units below zero, is said under the field and the dialog stays open. */
 function save(rows: InventoryRow[], form: AdjustForm): void {
+  if (form.saving) {
+    return;
+  }
+
   if (form.delta === null || form.delta === 0) {
     form.error = "Enter the units to add, or a minus number to take away.";
 
@@ -156,22 +166,59 @@ function save(rows: InventoryRow[], form: AdjustForm): void {
   form.saving = false;
 }
 
-/* Opens the sheet for a variant and loads its movements. */
+/* Opens the sheet for a variant and loads its newest movements. */
 function openHistory(history: HistoryView, row: InventoryRow): void {
+  Object.assign(history, blankHistory());
+  history.variantId = row.variantId;
   history.title = row.title;
   history.sku = row.sku;
-  history.movements = [];
-  history.error = "";
   history.loading = true;
   history.open = true;
 
   try {
-    history.movements = variantMovements(row.variantId);
+    const page = variantMovements(row.variantId, 0);
+
+    history.movements = page.movements;
+    history.more = page.more;
   } catch (e) {
     history.error = (e as Error).message;
   }
 
   history.loading = false;
+}
+
+/* Adds the next older movements under the ones shown. */
+function showMore(history: HistoryView): void {
+  if (history.loadingMore) {
+    return;
+  }
+
+  history.loadingMore = true;
+  history.error = "";
+
+  try {
+    const page = variantMovements(history.variantId, history.movements.length);
+
+    history.movements = [...history.movements, ...page.movements];
+    history.more = page.more;
+  } catch (e) {
+    history.error = (e as Error).message;
+  }
+
+  history.loadingMore = false;
+}
+
+/* The line the history shows in place of rows, or "" when it has rows. */
+function historyNote(history: HistoryView): string {
+  if (history.loading) {
+    return "Loading the movements.";
+  }
+
+  if (history.movements.length === 0 && history.error === "") {
+    return "No movements yet.";
+  }
+
+  return "";
 }
 
 function when(movement: Movement): string {
@@ -187,11 +234,12 @@ function quantityClass(movement: Movement): string {
 }
 
 /**
- * The whole content of the inventory page: every variant that has stock
- * movements with its title, SKU, units on hand, reserved and available and
- * a mark when it is low, a search and a low only switch, an Adjust button
- * that opens a dialog for the change and a note, and a title that opens the
- * movement history of its variant in a sheet. data is what load() returns.
+ * The whole content of the inventory page: one page of the variants that
+ * have stock movements, each with its title, SKU, units on hand, reserved
+ * and available and a mark when it is low, a search and a low stock filter
+ * that are kept in the URL, an Adjust button that opens a dialog for the
+ * change and a note, and a title that opens the movement history of its
+ * variant in a sheet. data is what load() returns.
  */
 <Inventory (
   data: InventoryData,
@@ -199,44 +247,56 @@ function quantityClass(movement: Movement): string {
   private history: HistoryView = blankHistory(),
 )>
   <div class="store-inventory stack is-xl">
-    <header class="stack is-xs">
-      <p class="eyebrow">Store</p>
-      <h1>Inventory</h1>
-      <p class="lede">{summary(data.rows)}</p>
-    </header>
-
-    <Empty
-      e:if={data.rows.length === 0}
-      variant="outline"
-      title="No stock yet."
-      description="A variant is listed here once stock is received for it."
+    <PageHeader
+      label="Store"
+      title="Inventory"
+      description="Units on hand, held for orders and available to sell, lowest first."
     />
 
-    <div e:else class="stack is-md">
-      <div class="cluster is-lg">
+    <TableFrame
+      page={data.page}
+      pageSize={data.pageSize}
+      total={data.total}
+      href={(page: number) => inventoryUrl(data.path, data.filter.query, data.filter.lowOnly, page)}
+      filtered={filtered(data)}
+      emptyTitle="No stock yet"
+      emptyDescription="A variant is listed here once stock is received for it."
+      filteredTitle="No variant matches"
+      filteredDescription="Change the search or turn off low stock only."
+    >
+      <ToolbarForm
+        slot="toolbar"
+        action={data.path}
+        label="Filter inventory"
+        summary={summary(data.total)}
+      >
         <Input
+          e:if={data.canSearch}
+          slot="search"
           type="search"
           name="q"
-          class="store-inventory-search"
           value={data.filter.query}
           placeholder="Search by title or SKU"
           aria-label="Search by title or SKU"
         />
 
-        <Label>
-          <Switch name="low" checked={data.filter.lowOnly} /> Low stock only
+        <Label class="store-inventory-low">
+          <Checkbox name="low" value="1" checked={data.filter.lowOnly} /> Low stock only
         </Label>
-      </div>
+
+        <Button slot="actions" type="submit">Filter</Button>
+      </ToolbarForm>
+
+      <ButtonLink e:if={filtered(data)} slot="empty" href={data.path}>Clear the filters</ButtonLink>
 
       <Table label="Inventory">
         <table>
           <thead>
             <tr>
               <TableHead>Variant</TableHead>
-              <TableHead>SKU</TableHead>
+              <TableHead align="end">Available</TableHead>
               <TableHead align="end">On hand</TableHead>
               <TableHead align="end">Reserved</TableHead>
-              <TableHead align="end">Available</TableHead>
               <TableHead>Status</TableHead>
               <TableHead e:if={data.canAdjust} align="end">
                 <span class="sr-only">Adjust</span>
@@ -244,8 +304,8 @@ function quantityClass(movement: Movement): string {
             </tr>
           </thead>
           <tbody>
-            <tr e:for={row of shown(data.rows, data.filter)} e:key={(each) => each.variantId}>
-              <TableCell>
+            <tr e:for={row of data.rows} e:key={(each) => each.variantId}>
+              <TableCell wrap>
                 <div class="store-inventory-variant">
                   <span class="store-inventory-photo">
                     <img
@@ -257,20 +317,22 @@ function quantityClass(movement: Movement): string {
                       loading="lazy"
                     >
                   </span>
-                  <Button
-                    variant="link"
-                    class="store-inventory-history"
-                    title="Show the movement history"
-                    onclick={() => openHistory(history, row)}
-                  >
-                    {row.title}
-                  </Button>
+                  <span class="store-inventory-name">
+                    <Button
+                      variant="link"
+                      class="store-inventory-history"
+                      title="Show the movement history"
+                      onclick={() => openHistory(history, row)}
+                    >
+                      {row.title}
+                    </Button>
+                    <span class="store-inventory-sku">{row.sku}</span>
+                  </span>
                 </div>
               </TableCell>
-              <TableCell class="store-inventory-sku">{row.sku}</TableCell>
+              <TableCell align="end" class="store-inventory-available">{row.available}</TableCell>
               <TableCell align="end">{row.onHand}</TableCell>
               <TableCell align="end">{row.reserved}</TableCell>
-              <TableCell align="end">{row.available}</TableCell>
               <TableCell>
                 <Badge variant={statusVariant(row)}>{statusName(row)}</Badge>
               </TableCell>
@@ -285,13 +347,10 @@ function quantityClass(movement: Movement): string {
                 </Button>
               </TableCell>
             </tr>
-            <tr e:if={shown(data.rows, data.filter).length === 0}>
-              <TableCell colspan={7} class="store-inventory-none">No variant matches.</TableCell>
-            </tr>
           </tbody>
         </table>
       </Table>
-    </div>
+    </TableFrame>
 
     <Dialog
       e:if={data.canAdjust}
@@ -335,35 +394,48 @@ function quantityClass(movement: Movement): string {
       description={history.sku}
     >
       <SheetBody>
-        <p e:if={history.loading} class="store-inventory-history-note">Loading the movements.</p>
-        <p e:elseif={history.error !== ""} class="store-inventory-history-error" role="alert">
-          {history.error}
-        </p>
-        <p e:elseif={history.movements.length === 0} class="store-inventory-history-note">
-          No movements yet.
-        </p>
-        <Table e:else label="Movement history">
-          <table>
-            <thead>
-              <tr>
-                <TableHead>When</TableHead>
-                <TableHead>Movement</TableHead>
-                <TableHead align="end">Units</TableHead>
-                <TableHead>Note</TableHead>
-              </tr>
-            </thead>
-            <tbody>
-              <tr e:for={movement of history.movements}>
-                <TableCell>{when(movement)}</TableCell>
-                <TableCell>{kindName(movement.kind)}</TableCell>
-                <TableCell align="end" class={quantityClass(movement)}>
-                  {signedQuantity(movement.quantity)}
-                </TableCell>
-                <TableCell wrap>{movement.note ?? ""}</TableCell>
-              </tr>
-            </tbody>
-          </table>
-        </Table>
+        <div class="store-inventory-history-body">
+          <Table label="Movement history">
+            <table>
+              <thead>
+                <tr>
+                  <TableHead>Movement</TableHead>
+                  <TableHead align="end">Units</TableHead>
+                  <TableHead>Note</TableHead>
+                </tr>
+              </thead>
+              <tbody>
+                <tr e:if={historyNote(history) !== ""}>
+                  <TableCell colspan={3} class="store-inventory-history-note">
+                    {historyNote(history)}
+                  </TableCell>
+                </tr>
+                <tr e:for={movement of history.movements} e:key={(each) => each.id}>
+                  <TableCell>
+                    <span class="store-inventory-movement">
+                      <span>{kindName(movement.kind)}</span>
+                      <span class="store-inventory-when">{when(movement)}</span>
+                    </span>
+                  </TableCell>
+                  <TableCell align="end" class={quantityClass(movement)}>
+                    {signedQuantity(movement.quantity)}
+                  </TableCell>
+                  <TableCell wrap>{movement.note ?? ""}</TableCell>
+                </tr>
+              </tbody>
+            </table>
+          </Table>
+
+          <p e:if={history.error !== ""} class="store-inventory-history-error" role="alert">
+            {history.error}
+          </p>
+
+          <div e:if={history.more} class="store-inventory-history-more">
+            <Button loading={history.loadingMore} onclick={() => showMore(history)}>
+              Show more
+            </Button>
+          </div>
+        </div>
       </SheetBody>
     </Sheet>
   </div>

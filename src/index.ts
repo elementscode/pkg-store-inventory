@@ -17,4 +17,5 @@ export {
   reserve,
   restock,
   stockLevels,
+  stockPage,
 } from "./services";

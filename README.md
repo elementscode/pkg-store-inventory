@@ -2,8 +2,8 @@
 
 Stock per variant for an Elements store. The package keeps a ledger of stock
 movements, holds stock for an order that is not paid yet, turns a hold into a
-sale, and adds a merchant page that lists the stock of every variant. No
-table holds a count: every number is a sum of movements.
+sale, and adds a merchant page that lists the stock of the variants one page
+at a time. No table holds a count: every number is a sum of movements.
 
 It imports `@elements/app` and `@elements/ui` only. A variant is the id of a
 row in another package, such as `storeCatalog.variants`, and an app connects
@@ -18,6 +18,10 @@ migration in `src/migrations/` when the app installs the package.
 |---|---|
 | `storeInventory.movements` | One change to the stock of a variant: `variantId` (the id of a variant in another package, no foreign key), `kind` (`storeInventory.movementKind`), `quantity` (signed), `reference` (the id of an order or other record in another package, or null), `note` (null for none), `userId` (the app's user, or null), `occurredAt`. |
 | `storeInventory.reservations` | Units held for a reference: `reference`, `variantId`, `quantity` (above zero), `reservedAt`, `expiresAt` (after `reservedAt`), `status` (`storeInventory.reservationStatus`), `endedAt` (null while open, set once committed or released). |
+
+Each table also has `id`, `createdAt` and `updatedAt`, and a trigger that
+sets `updatedAt` on an update. A movement is never updated, so its
+`updatedAt` stays equal to its `createdAt`.
 
 | Postgres type | TypeScript `enum` | Values |
 |---|---|---|
@@ -73,6 +77,7 @@ storeInventory.configure(config.storeInventory, {
       photoUrl: variant.photoUrl,
     }));
   },
+  findVariants: (query) => searchVariants(query).map((variant) => variant.variantId),
   currentUserId: () => (session.isLoggedIn() ? session.userId() : null),
 });
 ```
@@ -87,6 +92,7 @@ storeInventory.configure(config.storeInventory, {
 |---|---|---|
 | `authorize` | `(action: StoreInventoryAction) => boolean \| Promise<boolean>` | Returns `true` to allow the action. Anything else refuses with a `ForbiddenError`: `false`, no return value, or no hook. An error the hook throws, such as an `AuthError` that sends a signed-out person to sign in, passes through. The page's `load` and the two `@rpc` functions call it first and wait for its answer. |
 | `describeVariants` | `(variantIds: string[]) => VariantDescription[] \| Promise<VariantDescription[]>` | The title, SKU and photo of each variant (`{ variantId, title, sku, photoUrl: string \| null }`), for the page and for the message of an `OutOfStockError`. A variant it leaves out is shown by its id. |
+| `findVariants` | `(query: string) => string[] \| Promise<string[]>` | The ids of the variants whose title or SKU matches the words typed in the page's search. The titles belong to the app, so the app searches them and the page reads the stock of those ids. With no hook the page has no search field. |
 | `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in user. `receive`, `adjust` and `restock` store it on the movement. With no hook the movement has no user. |
 
 Every hook may be async. The package waits for each one.
@@ -117,7 +123,9 @@ write dated history. Left out, it is now.
 | `restock(reference: string, lines: { variantId: string; quantity: number }[], opts?: { note?: string; at?: Date }): void` | Writes a `returned` movement per variant, for a refund. |
 | `releaseExpired(now?: Date): number` | Lets go of every hold whose time is up, for a job the app schedules. Returns the number of holds let go. |
 | `stockLevels(variantIds?: string[]): StockLevel[]` | `{ variantId, onHand, available, reserved, lowStockAt, low }` for every variant with a movement, or for the given variants. |
-| `movementsOf(variantId: string, limit?: number): Movement[]` | The movements of a variant, newest first. The limit is 50 when left out. |
+| `stockPage(filter: { variantIds?: string[]; lowOnly?: boolean }, page: number, pageSize: number): StockPage` | One page of stock levels: `{ levels, total, page, pageSize }`. `total` counts the variants the filter keeps. The fewest available come first, then the variant's id. A page past the last one is read as the last one. |
+| `movementsOf(variantId: string, limit?: number, offset?: number): Movement[]` | The movements of a variant, newest first, then by id. The limit is 50 and the offset 0 when left out. |
+| `inventoryUrl(path: string, query: string, lowOnly: boolean, page: number): string` | The URL of one page of the inventory page, with `q`, `low` and `page` in the query string. |
 | `reservationsOf(reference: string): Reservation[]` | The holds of a reference, with how each ended. |
 
 `reference` is a uuid: the id of the order the stock is for. `reserve` and
@@ -131,20 +139,25 @@ available."
 
 The `@rpc` functions the page calls are in `src/rpc.ts`:
 `adjustStock(variantId: string, delta: number, note: string): StockLevel` and
-`variantMovements(variantId: string): Movement[]`.
+`variantMovements(variantId: string, offset?: number): MovementPage`, which
+returns 25 movements after the offset as `{ movements, more }`.
 
 ## Pages
 
 | Folder | Tag | Data type | Route it at | `load` reads | Menu label | Icon |
 |---|---|---|---|---|---|---|
-| `pages/inventory` | `<Inventory>` | `InventoryData` | `/inventory` | query `q` (search words) and `low` (`1` for low stock only) | Inventory | `list-checks` |
+| `pages/inventory` | `<Inventory>` | `InventoryData` | `/inventory` | query `q` (search words), `low` (`1` for low stock only) and `page` | Inventory | `list-checks` |
 
-The page lists every variant that has a movement: title, SKU, on hand,
-reserved, available and a status of In stock, Low or Sold out. The search
-and the Low stock only switch narrow the list in the browser. Adjust opens a
-dialog with the units to add or take away and a note. A title opens the
-movements of its variant in a sheet. A session the `authorize` hook does not
-allow `Adjust` gets the list without the Adjust buttons.
+The page lists the variants that have a movement, 25 to a page, the ones
+with the fewest units available first: title, SKU, available, on hand,
+reserved and a status of In stock, Low or Sold out. `load` reads one page
+and a count. The search and the Low stock only box are a form that puts `q`
+and `low` in the URL. The search asks the `findVariants` hook for the ids
+that match and reads the stock of those ids. Adjust opens a dialog with the
+units to add or take away and a note, and a change the store refuses is said
+under the field. A title opens the movements of its variant in a sheet, 25
+at a time, with Show more for older ones. A session the `authorize` hook
+does not allow `Adjust` gets the list without the Adjust buttons.
 
 A variant appears once it has a movement, so an app receives stock for a new
 variant with `receive`.

@@ -116,7 +116,10 @@ test("authorize", () => {
       low: true,
     });
 
-    equal(variantMovements(variantId).map((movement) => movement.note), ["Damaged", null]);
+    equal(
+      variantMovements(variantId).movements.map((movement) => movement.note),
+      ["Damaged", null],
+    );
     equal(inventoryLoad(REQUEST, RESPONSE).canAdjust, true);
   });
 
@@ -152,7 +155,7 @@ test("authorize", () => {
     });
 
     equal(adjustStock(variantId, -1, "Counted").available, 9);
-    equal(variantMovements(variantId).length, 2);
+    equal(variantMovements(variantId).movements.length, 2);
     equal(inventoryLoad(REQUEST, RESPONSE).canAdjust, true);
   });
 

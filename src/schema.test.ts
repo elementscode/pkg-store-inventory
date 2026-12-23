@@ -183,6 +183,53 @@ test("store inventory schema", () => {
     throws(() => writeReservation(1, ReservationStatus.Released, null));
   });
 
+  test("a reservation that ends has a later updatedAt, and a movement has the column", () => {
+    const row = db.query<{ id: string; updatedAt: Date }>`
+      insert into storeInventory.reservations (
+        reference,
+        variantId,
+        quantity,
+        expiresAt,
+        updatedAt
+      ) values (
+        ${newId()},
+        ${newId()},
+        1,
+        now() + interval '1 minute',
+        now() - interval '1 hour'
+      )
+      returning
+        id,
+        updatedAt
+    `.firstOrThrow();
+
+    const ended = db.query<{ updatedAt: Date }>`
+      update storeInventory.reservations
+      set
+        status = 'released',
+        endedAt = now()
+      where id = ${row.id}
+      returning updatedAt
+    `.firstOrThrow();
+
+    equal(ended.updatedAt.getTime() > row.updatedAt.getTime(), true);
+
+    const movement = db.query<{ same: boolean }>`
+      insert into storeInventory.movements (
+        variantId,
+        kind,
+        quantity
+      ) values (
+        ${newId()},
+        'received',
+        1
+      )
+      returning updatedAt = createdAt as same
+    `.firstOrThrow();
+
+    equal(movement.same, true);
+  });
+
   test("a reservation expires after it starts", () => {
     throws(() => writeReservation(1, ReservationStatus.Open, null, new Date(Date.now() - 60_000)));
   });

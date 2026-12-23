@@ -106,6 +106,34 @@ export interface StockLevel {
   low: boolean;
 }
 
+/**
+ * Which variants a page of stock is narrowed to. variantIds keeps only
+ * those variants, and left out keeps every variant. lowOnly keeps the
+ * variants whose available units are at or under lowStockAt.
+ */
+export interface StockFilter {
+  variantIds?: string[];
+  lowOnly?: boolean;
+}
+
+/**
+ * One page of stock levels. total is the count of variants the filter
+ * keeps, on every page together. page is the page that was read, counted
+ * from 1: a page past the last one is read as the last one.
+ */
+export interface StockPage {
+  levels: StockLevel[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** Some movements of a variant, newest first. more is whether older ones are left. */
+export interface MovementPage {
+  movements: Movement[];
+  more: boolean;
+}
+
 /** What the app's describeVariants hook says about a variant. */
 export interface VariantDescription {
   variantId: string;
@@ -153,6 +181,33 @@ export class OutOfStockError extends AppError {
 /** "Received", "Sold" and so on: the name of a kind of movement as a page shows it. */
 export function kindName(kind: MovementKind): string {
   return kind.charAt(0).toUpperCase() + kind.slice(1);
+}
+
+/**
+ * The URL of one page of the inventory page, with the search words and the
+ * low stock filter in the query string. A part at its default is left out,
+ * so the first page with no filter is the path alone.
+ */
+export function inventoryUrl(path: string, query: string, lowOnly: boolean, page: number): string {
+  const parts: string[] = [];
+
+  if (query !== "") {
+    parts.push(`q=${encodeURIComponent(query)}`);
+  }
+
+  if (lowOnly) {
+    parts.push("low=1");
+  }
+
+  if (page > 1) {
+    parts.push(`page=${page}`);
+  }
+
+  if (parts.length === 0) {
+    return path;
+  }
+
+  return `${path}?${parts.join("&")}`;
 }
 
 /** A movement's quantity with its sign written out: "+12" or "-3". */

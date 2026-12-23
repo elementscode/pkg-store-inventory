@@ -37,6 +37,15 @@ export interface StoreInventoryHooks {
   describeVariants?: (variantIds: string[]) => VariantDescription[] | Promise<VariantDescription[]>;
 
   /**
+   * Returns the ids of the variants whose title or SKU matches the words a
+   * person typed in the inventory page's search. The titles are the app's,
+   * so the app searches them, and the page then reads the stock of those
+   * ids. An app passes a search of its catalog. Without the hook the page
+   * has no search field.
+   */
+  findVariants?: (query: string) => string[] | Promise<string[]>;
+
+  /**
    * The id of the signed-in user, or null. receive(), adjust() and
    * restock() store it on the movement they write.
    */
@@ -126,6 +135,30 @@ export function describeVariants(variantIds: string[]): VariantDescription[] {
   return variantIds.map((variantId) => {
     return described.get(variantId) ?? { variantId, title: variantId, sku: "", photoUrl: null };
   });
+}
+
+/**
+ * Whether the app passed a `findVariants` hook, so the inventory page can
+ * search by title and SKU.
+ *
+ * @server
+ */
+export function canFindVariants(): boolean {
+  return hooks.findVariants !== undefined;
+}
+
+/**
+ * The ids of the variants the app's `findVariants` hook matches to the
+ * search words. With no hook nothing matches.
+ *
+ * @server
+ */
+export function findVariants(query: string): string[] {
+  if (!hooks.findVariants) {
+    return [];
+  }
+
+  return settle(hooks.findVariants(query));
 }
 
 /**
