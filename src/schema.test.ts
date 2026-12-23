@@ -1,0 +1,189 @@
+import { test, equal, throws, db } from "@elements/app";
+import { MOVEMENT_KINDS, MovementKind, RESERVATION_STATUSES, ReservationStatus } from "./models";
+
+function newId(): string {
+  return crypto.randomUUID();
+}
+
+/* Writes a movement straight to the table, past the package's functions. */
+function writeMovement(
+  variantId: string,
+  kind: MovementKind,
+  quantity: number,
+  reference: string | null = null,
+  note: string | null = null,
+): string {
+  return db.query<{ id: string }>`
+    insert into storeInventory.movements (
+      variantId,
+      kind,
+      quantity,
+      reference,
+      note
+    ) values (
+      ${variantId},
+      ${kind}::storeInventory.movementKind,
+      ${quantity},
+      ${reference},
+      ${note}
+    )
+    returning id
+  `.firstOrThrow().id;
+}
+
+/* Writes a reservation straight to the table. */
+function writeReservation(
+  quantity: number,
+  status: ReservationStatus,
+  endedAt: Date | null,
+  expiresAt: Date = new Date(Date.now() + 60_000),
+): ReservationStatus {
+  return db.query<{ status: ReservationStatus }>`
+    insert into storeInventory.reservations (
+      reference,
+      variantId,
+      quantity,
+      expiresAt,
+      status,
+      endedAt
+    ) values (
+      ${newId()},
+      ${newId()},
+      ${quantity},
+      ${expiresAt},
+      ${status}::storeInventory.reservationStatus,
+      ${endedAt}
+    )
+    returning status
+  `.firstOrThrow().status;
+}
+
+/* The quantity each kind is written with: the sign its check allows. */
+const SIGN: Record<MovementKind, number> = {
+  [MovementKind.Received]: 1,
+  [MovementKind.Adjusted]: 1,
+  [MovementKind.Reserved]: -1,
+  [MovementKind.Released]: 1,
+  [MovementKind.Sold]: -1,
+  [MovementKind.Returned]: 1,
+};
+
+test("store inventory schema", () => {
+  test("every movement kind is stored and read back as its label", () => {
+    for (const kind of MOVEMENT_KINDS) {
+      const variantId = newId();
+
+      writeMovement(variantId, MovementKind.Received, 5);
+
+      const id = writeMovement(variantId, kind, SIGN[kind], newId());
+
+      const row = db.query<{ kind: MovementKind }>`
+        select kind
+        from storeInventory.movements
+        where id = ${id}
+      `.firstOrThrow();
+
+      equal(row.kind, kind);
+    }
+  });
+
+  test("a movement kind outside the enum is refused", () => {
+    throws(() => writeMovement(newId(), "stolen" as MovementKind, 1));
+  });
+
+  test("each kind refuses a quantity with the wrong sign, and zero", () => {
+    for (const kind of MOVEMENT_KINDS) {
+      const variantId = newId();
+
+      writeMovement(variantId, MovementKind.Received, 5);
+
+      throws(() => writeMovement(variantId, kind, 0, newId()), `${kind} of 0`);
+
+      if (kind !== MovementKind.Adjusted) {
+        throws(() => writeMovement(variantId, kind, -SIGN[kind], newId()), `${kind} of ${-SIGN[kind]}`);
+      }
+    }
+  });
+
+  test("a hold, a release, a sale and a return need a reference", () => {
+    const variantId = newId();
+
+    writeMovement(variantId, MovementKind.Received, 5);
+
+    throws(() => writeMovement(variantId, MovementKind.Reserved, -1));
+    throws(() => writeMovement(variantId, MovementKind.Released, 1));
+    throws(() => writeMovement(variantId, MovementKind.Sold, -1));
+    throws(() => writeMovement(variantId, MovementKind.Returned, 1));
+  });
+
+  test("an empty note is refused: no note is null", () => {
+    throws(() => writeMovement(newId(), MovementKind.Received, 1, null, ""));
+  });
+
+  test("the database refuses a movement that takes a variant below zero", () => {
+    const variantId = newId();
+
+    writeMovement(variantId, MovementKind.Received, 2);
+    writeMovement(variantId, MovementKind.Adjusted, -2);
+
+    const err = throws(() => writeMovement(variantId, MovementKind.Adjusted, -1));
+
+    equal(err.message.includes("Stock cannot go below zero"), true, err.message);
+    throws(() => writeMovement(newId(), MovementKind.Sold, -1, newId()));
+  });
+
+  test("the database refuses deleting stock that is already held", () => {
+    const variantId = newId();
+    const received = writeMovement(variantId, MovementKind.Received, 2);
+
+    writeMovement(variantId, MovementKind.Reserved, -2, newId());
+
+    throws(() => {
+      db.query`
+        delete from storeInventory.movements
+        where id = ${received}
+      `;
+    });
+  });
+
+  test("a movement is never changed", () => {
+    const id = writeMovement(newId(), MovementKind.Received, 2);
+
+    const err = throws(() => {
+      db.query`
+        update storeInventory.movements
+        set quantity = 3
+        where id = ${id}
+      `;
+    });
+
+    equal(err.message.includes("never changed"), true, err.message);
+  });
+
+  test("every reservation status is stored and read back as its label", () => {
+    for (const status of RESERVATION_STATUSES) {
+      const endedAt = status === ReservationStatus.Open ? null : new Date();
+
+      equal(writeReservation(1, status, endedAt), status);
+    }
+  });
+
+  test("a reservation status outside the enum is refused", () => {
+    throws(() => writeReservation(1, "lost" as ReservationStatus, new Date()));
+  });
+
+  test("a reservation holds at least one unit", () => {
+    throws(() => writeReservation(0, ReservationStatus.Open, null));
+    throws(() => writeReservation(-1, ReservationStatus.Open, null));
+  });
+
+  test("an open reservation has no end, and an ended one has", () => {
+    throws(() => writeReservation(1, ReservationStatus.Open, new Date()));
+    throws(() => writeReservation(1, ReservationStatus.Committed, null));
+    throws(() => writeReservation(1, ReservationStatus.Released, null));
+  });
+
+  test("a reservation expires after it starts", () => {
+    throws(() => writeReservation(1, ReservationStatus.Open, null, new Date(Date.now() - 60_000)));
+  });
+});
