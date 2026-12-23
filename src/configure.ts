@@ -5,9 +5,6 @@ import { StoreInventoryAction, VariantDescription } from "./models";
  * Plain values from the app's config.jsoc, passed as `config.storeInventory`.
  */
 export interface StoreInventoryOptions {
-  /** The path the app routes the inventory page at. */
-  path?: string;
-
   /** A variant with this many units available, or fewer, is low on stock. */
   lowStockAt?: number;
 
@@ -31,8 +28,9 @@ export interface StoreInventoryHooks {
   /**
    * Returns the title, SKU and photo of each variant, for the inventory
    * page and for the message of an OutOfStockError. An app passes the
-   * catalog's variantsById, mapped. A variant it leaves out is shown by its
-   * id.
+   * catalog's variantsById, mapped. photoUrl is the address of the photo,
+   * which the app builds from its own photo route. A variant it leaves out
+   * is shown by its id.
    */
   describeVariants?: (variantIds: string[]) => VariantDescription[] | Promise<VariantDescription[]>;
 
@@ -53,7 +51,6 @@ export interface StoreInventoryHooks {
 }
 
 const DEFAULTS: Required<StoreInventoryOptions> = {
-  path: "/inventory",
   lowStockAt: 5,
   reservationMinutes: 30,
 };

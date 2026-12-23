@@ -1,7 +1,8 @@
-import { Request, Response, test, equal } from "@elements/app";
+import { Request, Response, test, assert, equal } from "@elements/app";
 import { configure } from "./configure";
-import { StoreInventoryAction, inventoryUrl } from "./models";
+import { StoreInventoryAction, inventoryQuery } from "./models";
 import load from "./pages/inventory";
+import { Inventory } from "./pages/inventory/template";
 import { variantMovements } from "./rpc";
 import { movementsOf, receive, reserve, stockPage } from "./services";
 
@@ -43,7 +44,7 @@ async function findVariants(query: string): Promise<string[]> {
 function setUp(allowAdjust: boolean, search: boolean = true): void {
   asked = [];
 
-  configure({ path: "/admin/stock", lowStockAt: 3 }, {
+  configure({ lowStockAt: 3 }, {
     authorize: (action) => {
       return allowAdjust || action === StoreInventoryAction.Read;
     },
@@ -78,7 +79,6 @@ test("inventory page", () => {
     const data = load(request({ q: `  ${word} ` }), RESPONSE);
 
     equal(data.title, "Inventory");
-    equal(data.path, "/admin/stock");
     equal(data.filter, { query: word, lowOnly: false });
     equal(asked, [word]);
     equal(data.canSearch, true);
@@ -298,10 +298,31 @@ test("inventory page", () => {
     equal(movementsOf(variantId, 2, 2).map((movement) => movement.id), all.slice(2));
   });
 
-  test("inventoryUrl keeps the search, the low filter and the page in the query string", () => {
-    equal(inventoryUrl("/b/inventory", "", false, 1), "/b/inventory");
-    equal(inventoryUrl("/b/inventory", "", false, 3), "/b/inventory?page=3");
-    equal(inventoryUrl("/b/inventory", "tea towel", true, 1), "/b/inventory?q=tea%20towel&low=1");
-    equal(inventoryUrl("/b/inventory", "a&b", true, 2), "/b/inventory?q=a%26b&low=1&page=2");
+  test("inventoryQuery is a query string with the search, the low filter and the page", () => {
+    equal(inventoryQuery("", false, 1), "?");
+    equal(inventoryQuery("", false, 3), "?page=3");
+    equal(inventoryQuery("tea towel", true, 1), "?q=tea%20towel&low=1");
+    equal(inventoryQuery("a&b", true, 2), "?q=a%26b&low=1&page=2");
+  });
+
+  test("every link of the page is a query string on the page's own address", () => {
+    setUp(true);
+
+    const word = mark();
+
+    for (let at = 0; at < 26; at++) {
+      variant(`Linen Napkin ${word} ${at}`, `NAP-${at}`, null, 1);
+    }
+
+    const page = new Inventory({ data: load(request({ q: word, low: "1" }), RESPONSE) }).toHtml();
+    const links = [...page.matchAll(/(?:href|action)='([^']*)'/g)].map((found) => found[1]);
+
+    assert(links.includes(`?q=${word}&amp;low=1&amp;page=2`), `the second page is linked, got ${links}`);
+    equal(links.filter((link) => !link.startsWith("?")), []);
+
+    const none = new Inventory({ data: load(request({ q: mark() }), RESPONSE) }).toHtml();
+
+    assert(none.includes("href='?'"), "the filters are cleared with an empty query");
+    assert(!none.includes("href='/"), "a page with no rows links to no path");
   });
 });

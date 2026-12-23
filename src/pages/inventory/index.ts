@@ -1,11 +1,5 @@
 import { Request, Response } from "@elements/app";
-import {
-  authorize,
-  canFindVariants,
-  describeVariants,
-  findVariants,
-  storeInventoryOptions,
-} from "../../configure";
+import { authorize, canFindVariants, describeVariants, findVariants } from "../../configure";
 import { StockFilter, StockLevel, StoreInventoryAction } from "../../models";
 import { stockPage } from "../../services";
 
@@ -30,7 +24,7 @@ export interface InventoryFilter {
 
 /**
  * What the inventory page shows. title is the page's title, for the app's
- * <title>. path is where the app routes the page. rows is one page of the
+ * <title>. rows is one page of the
  * variants that have a movement and that the filter keeps, the ones with
  * the fewest units available first. total is the count of those variants
  * on every page together. page is the page that was read, counted from 1,
@@ -41,7 +35,6 @@ export interface InventoryFilter {
  */
 export interface InventoryData {
   title: string;
-  path: string;
   rows: InventoryRow[];
   total: number;
   page: number;
@@ -109,7 +102,6 @@ export default function load(req: Request, res: Response): InventoryData {
 
   return {
     title: "Inventory",
-    path: storeInventoryOptions().path,
     rows,
     total: stock.total,
     page: stock.page,

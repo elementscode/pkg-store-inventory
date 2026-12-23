@@ -184,11 +184,12 @@ export function kindName(kind: MovementKind): string {
 }
 
 /**
- * The URL of one page of the inventory page, with the search words and the
- * low stock filter in the query string. A part at its default is left out,
- * so the first page with no filter is the path alone.
+ * The link to one page of the inventory page, with the search words and
+ * the low stock filter: a query string, which the browser resolves against
+ * the address the page is at. A part at its default is left out, so the
+ * first page with no filter is "?", the page's own address with no query.
  */
-export function inventoryUrl(path: string, query: string, lowOnly: boolean, page: number): string {
+export function inventoryQuery(query: string, lowOnly: boolean, page: number): string {
   const parts: string[] = [];
 
   if (query !== "") {
@@ -203,11 +204,7 @@ export function inventoryUrl(path: string, query: string, lowOnly: boolean, page
     parts.push(`page=${page}`);
   }
 
-  if (parts.length === 0) {
-    return path;
-  }
-
-  return `${path}?${parts.join("&")}`;
+  return `?${parts.join("&")}`;
 }
 
 /** A movement's quantity with its sign written out: "+12" or "-3". */

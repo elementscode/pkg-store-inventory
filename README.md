@@ -27,7 +27,6 @@ The build applies the package's migration, which creates the
 
 ```jsoc config.jsoc
 storeInventory: {
-  path: "/b/inventory",
   lowStockAt: 5,
   reservationMinutes: 30,
 },
@@ -113,8 +112,10 @@ app.route("/b/inventory", inventory);
 app.cron("every 1m", "release expired stock holds", () => storeInventory.releaseExpired());
 ```
 
+The app's `index.ts` decides the path, and the package does not know it.
 The wrapper page calls the package's `load` and puts the package's template
-in the app's layout:
+in the app's layout. The inventory page links to no other page, so its
+template takes `data` alone:
 
 ```ts app/pages/b/inventory/index.ts
 import { Request, Response } from "@elements/app";
@@ -177,11 +178,15 @@ import * as storeInventory from "@elements/store-inventory";
 import { OutOfStockError } from "@elements/store-inventory";
 import type { VariantDescription } from "@elements/store-inventory/models";
 import type { Order } from "@elements/store-orders/models";
+import { photo } from "#app/shared/links";
 ```
 
 **`@elements/store-catalog`, through `describeVariants` and `findVariants`.**
 The inventory stores a variant's id. The catalog knows the variant's title,
-SKU and photo, and searches them:
+SKU and photo, and searches them. The hook is the app's code, so it writes
+the photo's address with the `photo` function of the app's
+`app/shared/links.ts`, which holds the path the app mounts the catalog's
+photo router at:
 
 ```ts app/shared/wiring.ts
 /* "Round Dutch Oven, 5.5 qt / Moss", or the product's title alone when it has no options. */
@@ -191,6 +196,15 @@ function fullTitle(variant: VariantSummary): string {
   }
 
   return `${variant.productTitle}, ${variant.variantTitle}`;
+}
+
+/* The address of a variant's photo, or null for a variant with none. */
+function photoUrlOf(variant: VariantSummary): string | null {
+  if (variant.photoId === null || variant.photoVersion === null) {
+    return null;
+  }
+
+  return photo(variant.photoId, variant.photoVersion);
 }
 
 export function findVariants(query: string): string[] {
@@ -203,7 +217,7 @@ export function describeVariants(variantIds: string[]): VariantDescription[] {
       variantId: variant.variantId,
       title: fullTitle(variant),
       sku: variant.sku,
-      photoUrl: variant.photoUrl,
+      photoUrl: photoUrlOf(variant),
     };
   });
 }
@@ -323,7 +337,6 @@ call.
 
 | Option | Type | Default | What it sets |
 |---|---|---|---|
-| `path` | `string` | `"/inventory"` | The path the app routes the inventory page at. |
 | `lowStockAt` | `number` | `5` | A variant with this many units available, or fewer, is low. |
 | `reservationMinutes` | `number` | `30` | How long `reserve` holds stock when it is given no `expiresAt`. |
 
@@ -373,7 +386,7 @@ write dated history. Left out, it is now.
 | `stockLevels(variantIds?: string[]): StockLevel[]` | `{ variantId, onHand, available, reserved, lowStockAt, low }` for every variant with a movement, or for the given variants. |
 | `stockPage(filter: { variantIds?: string[]; lowOnly?: boolean }, page: number, pageSize: number): StockPage` | One page of stock levels: `{ levels, total, page, pageSize }`. `total` counts the variants the filter keeps. The fewest available come first, then the variant's id. A page past the last one is read as the last one. |
 | `movementsOf(variantId: string, limit?: number, offset?: number): Movement[]` | The movements of a variant, newest first, then by id. The limit is 50 and the offset 0 when left out. |
-| `inventoryUrl(path: string, query: string, lowOnly: boolean, page: number): string` | The URL of one page of the inventory page, with `q`, `low` and `page` in the query string. |
+| `inventoryQuery(query: string, lowOnly: boolean, page: number): string` | The link to one page of the inventory page: a query string with `q`, `low` and `page`, such as `?q=mug&low=1&page=2`, which the browser resolves against the address the page is at. With no search, no filter and page 1 it is `?`. |
 | `reservationsOf(reference: string): Reservation[]` | The holds of a reference, with how each ended. |
 
 `reference` is a uuid: the id of the order the stock is for. `reserve` and
@@ -394,15 +407,17 @@ returns 25 movements after the offset as `{ movements, more }`.
 
 | Folder | Tag | Data type | Route | `load` reads |
 |---|---|---|---|---|
-| `pages/inventory` | `<Inventory>` | `InventoryData` | the `path` option | query `q` (search words), `low` (`1` for low stock only) and `page` |
+| `pages/inventory` | `<Inventory>` | `InventoryData` | `/b/inventory` in the store scaffold | query `q` (search words), `low` (`1` for low stock only) and `page` |
 
 The menu entry and the wrapper page are under "Integration".
 
 The page lists the variants that have a movement, 25 to a page, the ones
 with the fewest units available first: title, SKU, available, on hand,
 reserved and a status of In stock, Low or Sold out. `load` reads one page
-and a count. The search and the Low stock only box are a form that puts `q`
-and `low` in the URL. The search asks the `findVariants` hook for the ids
+and a count. The search and the Low stock only box are a form with no
+`action`, which puts `q` and `low` in the query string of the address the
+page is at. The page numbers and "Clear the filters" are query strings too,
+so the page writes no path and its template takes no `links`. The search asks the `findVariants` hook for the ids
 that match and reads the stock of those ids. Adjust opens a dialog with the
 units to add or take away and a note, and a change the store refuses is said
 under the field. A title opens the movements of its variant in a sheet, 25

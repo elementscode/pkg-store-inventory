@@ -13,7 +13,7 @@ import { Sheet, SheetBody } from "@elements/ui/sheet";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
-import { Movement, inventoryUrl, kindName, signedQuantity } from "../../models";
+import { Movement, inventoryQuery, kindName, signedQuantity } from "../../models";
 import { adjustStock, variantMovements } from "../../rpc";
 
 /**
@@ -257,7 +257,7 @@ function quantityClass(movement: Movement): string {
       page={data.page}
       pageSize={data.pageSize}
       total={data.total}
-      href={(page: number) => inventoryUrl(data.path, data.filter.query, data.filter.lowOnly, page)}
+      href={(page: number) => inventoryQuery(data.filter.query, data.filter.lowOnly, page)}
       filtered={filtered(data)}
       emptyTitle="No stock yet"
       emptyDescription="A variant is listed here once stock is received for it."
@@ -266,7 +266,6 @@ function quantityClass(movement: Movement): string {
     >
       <ToolbarForm
         slot="toolbar"
-        action={data.path}
         label="Filter inventory"
         summary={summary(data.total)}
       >
@@ -287,7 +286,7 @@ function quantityClass(movement: Movement): string {
         <Button slot="actions" type="submit">Filter</Button>
       </ToolbarForm>
 
-      <ButtonLink e:if={filtered(data)} slot="empty" href={data.path}>Clear the filters</ButtonLink>
+      <ButtonLink e:if={filtered(data)} slot="empty" href={inventoryQuery("", false, 1)}>Clear the filters</ButtonLink>
 
       <Table label="Inventory">
         <table>
