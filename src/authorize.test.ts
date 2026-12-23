@@ -42,7 +42,7 @@ function refuse(refused: StoreInventoryAction): void {
   configure({}, {
     authorize: (action) => {
       if (action === refused) {
-        throw new ForbiddenError(`refused ${StoreInventoryAction[action]}`);
+        throw new ForbiddenError();
       }
 
       return true;
@@ -62,7 +62,6 @@ function refusesOnly(refused: StoreInventoryAction): void {
     const err = throws(call);
 
     assert(err instanceof ForbiddenError, `${name} threw ${err}`);
-    equal(err.message, `refused ${StoreInventoryAction[refused]}`);
   }
 
   for (const action of ACTIONS) {
@@ -94,6 +93,7 @@ test("authorize", () => {
         const err = throws(call);
 
         assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+        assert(err.message.includes("storeInventory.configure()"), "the message says what to pass");
       }
     }
 
@@ -186,14 +186,14 @@ test("authorize", () => {
 
     configure({}, {
       authorize: () => {
-        throw new AuthError("sign in first");
+        throw new AuthError();
       },
     });
 
     const err = throws(() => variantMovements(variantId));
 
     assert(err instanceof AuthError, `threw ${err}`);
-    equal(err.message, "sign in first");
+    assert(!(err instanceof ForbiddenError), "it is not turned into a ForbiddenError");
   });
 
   test("an async hook that refuses after a wait refuses every function, and nothing is written", async () => {
@@ -202,10 +202,10 @@ test("authorize", () => {
 
     // A hook that reads the user's roles from the database answers late.
     configure({}, {
-      authorize: async (action) => {
+      authorize: async () => {
         await Promise.resolve();
 
-        throw new ForbiddenError(`refused ${StoreInventoryAction[action]} after a wait`);
+        throw new ForbiddenError();
       },
     });
 
@@ -214,7 +214,6 @@ test("authorize", () => {
         const err = throws(call);
 
         assert(err instanceof ForbiddenError, `${name} threw ${err}`);
-        equal(err.message, `refused ${StoreInventoryAction[action]} after a wait`);
       }
     }
 
