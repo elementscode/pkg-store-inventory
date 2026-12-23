@@ -31,8 +31,8 @@ export interface InventoryData {
   canAdjust: boolean;
 }
 
-/* Whether the app's authorize hook allows the session to change stock. The
-   function that changes it asks again itself. */
+/* Whether the app's authorize hook returns true for changing stock. Only
+   true is yes. The function that changes it asks again itself. */
 function mayAdjust(): boolean {
   try {
     authorize(StoreInventoryAction.Adjust);

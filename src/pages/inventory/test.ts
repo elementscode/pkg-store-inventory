@@ -26,9 +26,7 @@ function variant(title: string, sku: string, photoUrl: string | null, units: num
 function setUp(allowAdjust: boolean): void {
   configure({ path: "/admin/stock", lowStockAt: 3 }, {
     authorize: (action) => {
-      if (!allowAdjust && action !== StoreInventoryAction.Read) {
-        throw new Error("read only");
-      }
+      return allowAdjust || action === StoreInventoryAction.Read;
     },
 
     describeVariants: async (variantIds) => {

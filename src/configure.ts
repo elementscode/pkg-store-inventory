@@ -19,12 +19,14 @@ export interface StoreInventoryOptions {
 export interface StoreInventoryHooks {
   /**
    * Decides whether the current session may take an action. It is given
-   * the action and throws to refuse. The inventory page's load and every
-   * `@rpc` function call it first. With no `authorize` passed, they refuse.
+   * the action and returns true to allow it. Anything else refuses: false,
+   * no return value, a throw, or no hook at all. It may throw an AuthError
+   * so a signed-out person is sent to sign in. The inventory page's load
+   * and every `@rpc` function call it first.
    * The stock functions an app calls from its own hooks (reserve, commit,
    * release, available and the rest) do not call it.
    */
-  authorize?: (action: StoreInventoryAction) => unknown;
+  authorize?: (action: StoreInventoryAction) => boolean | Promise<boolean>;
 
   /**
    * Returns the title, SKU and photo of each variant, for the inventory
@@ -84,21 +86,21 @@ export async function settleAsync<T>(value: T | Promise<T>): Promise<T> {
 }
 
 /**
- * Throws unless the app's `authorize` hook allows the current session to
- * take the action. The hook's answer is waited for, so a hook that reads
- * the user's roles from the database refuses before anything is loaded or
+ * Throws a ForbiddenError unless the app's `authorize` hook returns true
+ * for the action. The package decides: a missing hook, false, no return
+ * value or any other value refuses. An error the hook throws passes through
+ * unchanged. The hook's answer is waited for, so a hook that reads the
+ * user's roles from the database refuses before anything is loaded or
  * written.
  *
  * @server
  */
 export function authorize(action: StoreInventoryAction): void {
-  if (!hooks.authorize) {
+  if (settle(hooks.authorize?.(action)) !== true) {
     throw new ForbiddenError(
-      "@elements/store-inventory: pass an authorize function to storeInventory.configure() to allow access.",
+      "@elements/store-inventory: pass an authorize function that returns true to storeInventory.configure() to allow access.",
     );
   }
-
-  settle(hooks.authorize(action));
 }
 
 /**

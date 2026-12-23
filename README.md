@@ -57,11 +57,13 @@ storeInventory.configure(config.storeInventory, {
   authorize: (action) => {
     switch (action) {
       case StoreInventoryAction.Read:
-        return requireRole("staff");
+        return hasRole("staff");
 
       case StoreInventoryAction.Adjust:
-        return requireRole("admin");
+        return hasRole("admin");
     }
+
+    return false;
   },
   describeVariants: (variantIds) => {
     return variantsById(variantIds).map((variant) => ({
@@ -83,7 +85,7 @@ storeInventory.configure(config.storeInventory, {
 
 | Hook | Type | What it does |
 |---|---|---|
-| `authorize` | `(action: StoreInventoryAction) => unknown` | Throws to refuse. The page's `load` and the two `@rpc` functions call it first and wait for its answer. With no hook they refuse. |
+| `authorize` | `(action: StoreInventoryAction) => boolean \| Promise<boolean>` | Returns `true` to allow the action. Anything else refuses with a `ForbiddenError`: `false`, no return value, or no hook. An error the hook throws, such as an `AuthError` that sends a signed-out person to sign in, passes through. The page's `load` and the two `@rpc` functions call it first and wait for its answer. |
 | `describeVariants` | `(variantIds: string[]) => VariantDescription[] \| Promise<VariantDescription[]>` | The title, SKU and photo of each variant (`{ variantId, title, sku, photoUrl: string \| null }`), for the page and for the message of an `OutOfStockError`. A variant it leaves out is shown by its id. |
 | `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in user. `receive`, `adjust` and `restock` store it on the movement. With no hook the movement has no user. |
 
@@ -141,8 +143,8 @@ The page lists every variant that has a movement: title, SKU, on hand,
 reserved, available and a status of In stock, Low or Sold out. The search
 and the Low stock only switch narrow the list in the browser. Adjust opens a
 dialog with the units to add or take away and a note. A title opens the
-movements of its variant in a sheet. A session the `authorize` hook refuses
-`Adjust` gets the list without the Adjust buttons.
+movements of its variant in a sheet. A session the `authorize` hook does not
+allow `Adjust` gets the list without the Adjust buttons.
 
 A variant appears once it has a movement, so an app receives stock for a new
 variant with `receive`.

@@ -1,4 +1,4 @@
-import { ForbiddenError, Request, Response, test, assert, equal, throws } from "@elements/app";
+import { AuthError, ForbiddenError, Request, Response, test, assert, equal, throws } from "@elements/app";
 import { configure } from "./configure";
 import { StoreInventoryAction } from "./models";
 import inventoryLoad from "./pages/inventory";
@@ -44,6 +44,8 @@ function refuse(refused: StoreInventoryAction): void {
       if (action === refused) {
         throw new ForbiddenError(`refused ${StoreInventoryAction[action]}`);
       }
+
+      return true;
     },
   });
 }
@@ -101,7 +103,7 @@ test("authorize", () => {
   test("a hook that allows lets the adjustment through and returns the new stock", () => {
     const variantId = stocked();
 
-    configure({ lowStockAt: 8 }, { authorize: () => {}, currentUserId: () => null });
+    configure({ lowStockAt: 8 }, { authorize: () => true, currentUserId: () => null });
 
     const level = adjustStock(variantId, -3, "Damaged");
 
@@ -116,6 +118,82 @@ test("authorize", () => {
 
     equal(variantMovements(variantId).map((movement) => movement.note), ["Damaged", null]);
     equal(inventoryLoad(REQUEST, RESPONSE).canAdjust, true);
+  });
+
+  test("a hook that returns nothing is refused, and nothing is written", () => {
+    const variantId = stocked();
+    const calls = guarded(variantId);
+
+    // A hook written for the old rule: it checks and returns nothing.
+    configure({}, { authorize: (() => {}) as unknown as () => boolean });
+
+    for (const action of ACTIONS) {
+      for (const [name, call] of Object.entries(calls[action])) {
+        const err = throws(call);
+
+        assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+      }
+    }
+
+    configure();
+
+    equal(available([variantId])[variantId], 10);
+  });
+
+  test("an async hook that returns true is allowed", () => {
+    const variantId = stocked();
+
+    configure({}, {
+      authorize: async () => {
+        await Promise.resolve();
+
+        return true;
+      },
+    });
+
+    equal(adjustStock(variantId, -1, "Counted").available, 9);
+    equal(variantMovements(variantId).length, 2);
+    equal(inventoryLoad(REQUEST, RESPONSE).canAdjust, true);
+  });
+
+  test("an async hook that returns false is refused, and nothing is written", () => {
+    const variantId = stocked();
+    const calls = guarded(variantId);
+
+    configure({}, {
+      authorize: async () => {
+        await Promise.resolve();
+
+        return false;
+      },
+    });
+
+    for (const action of ACTIONS) {
+      for (const [name, call] of Object.entries(calls[action])) {
+        const err = throws(call);
+
+        assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+      }
+    }
+
+    configure();
+
+    equal(available([variantId])[variantId], 10);
+  });
+
+  test("an error the hook throws passes through unchanged", () => {
+    const variantId = stocked();
+
+    configure({}, {
+      authorize: () => {
+        throw new AuthError("sign in first");
+      },
+    });
+
+    const err = throws(() => variantMovements(variantId));
+
+    assert(err instanceof AuthError, `threw ${err}`);
+    equal(err.message, "sign in first");
   });
 
   test("an async hook that refuses after a wait refuses every function, and nothing is written", async () => {
