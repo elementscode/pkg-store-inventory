@@ -129,24 +129,24 @@ whose hold ran out before the payment arrived, and restocks a refund.
 
 Server functions of `@elements/store-inventory`. `reference` is a UUID: the
 id of the order the stock is for. The page's `load` and the two `@rpc`
-functions under Permissions check access.
+functions under Permissions each check access themselves.
 
 | Function | What it does | Access |
 |---|---|---|
-| `available(variantIds: string[]): Record<string, number>` | The units of each variant that can still be sold. 0 for a variant with no movements. | no access check: authorize before calling |
-| `onHand(variantIds: string[]): Record<string, number>` | Available plus held. | no access check: authorize before calling |
-| `receive(variantId: string, quantity: number, opts?: { note?: string; at?: Date }): void` | Adds stock that arrived. | no access check: authorize before calling |
-| `adjust(variantId: string, delta: number, opts?: { note?: string; at?: Date }): void` | Corrects the stock up or down. Throws `OutOfStockError` for a change that would take available below zero. | no access check: authorize before calling |
-| `reserve(reference: string, lines: { variantId: string; quantity: number }[], opts?: { expiresAt?: Date; at?: Date }): void` | Holds every line or none. Throws `OutOfStockError` when a line cannot be held. A second call with the same reference holds the units a second time. | no access check: authorize before calling |
-| `release(reference: string, opts?: { at?: Date }): number` | Lets go of the open holds of a reference and returns the units let go. It puts back no unit that `commit` sold: `restock` does. | no access check: authorize before calling |
-| `commit(reference: string, opts?: { at?: Date }): number` | Turns the open holds of a reference into `sold` and returns the units sold. After the hold expired and was let go it returns 0 and sells nothing, and the app decides what a late payment does. | no access check: authorize before calling |
-| `restock(reference: string, lines: { variantId: string; quantity: number }[], opts?: { note?: string; at?: Date }): void` | Writes a `returned` movement for each variant, for a refund. It does not check that the reference bought those units. | no access check: authorize before calling |
-| `releaseExpired(now?: Date): number` | Lets go of every hold whose time is up and returns the number of holds. | no access check: authorize before calling |
-| `stockLevels(variantIds?: string[]): StockLevel[]` | `{ variantId, onHand, available, reserved, lowStockAt, low }` for every variant with a movement, or for the given variants that have one. | no access check: authorize before calling |
-| `stockPage(filter: { variantIds?: string[]; listed?: string[]; lowOnly?: boolean }, page: number, pageSize: number): StockPage` | `{ levels, total, page, pageSize }`, the fewest available first. Each variant of `listed` has a level of zero units before its first movement. | no access check: authorize before calling |
-| `movementsOf(variantId: string, limit?: number, offset?: number): Movement[]` | The movements of a variant, newest first. The limit is 50 when left out. | no access check: authorize before calling |
-| `reservationsOf(reference: string): Reservation[]` | The holds of a reference, with how each ended. | no access check: authorize before calling |
-| `inventoryQuery(query: string, lowOnly: boolean, page: number): string` | The query string of the inventory page, such as `?q=mug&low=1&page=2`. Exported from `@elements/store-inventory/models`. | reads no data |
+| `available(variantIds: string[]): Record<string, number>` | The units of each variant that can still be sold. 0 for a variant with no movements. | the caller authorizes |
+| `onHand(variantIds: string[]): Record<string, number>` | Available plus held. | the caller authorizes |
+| `receive(variantId: string, quantity: number, opts?: { note?: string; at?: Date }): void` | Adds stock that arrived. | the caller authorizes |
+| `adjust(variantId: string, delta: number, opts?: { note?: string; at?: Date }): void` | Corrects the stock up or down. Throws `OutOfStockError` for a change that would take available below zero. | the caller authorizes |
+| `reserve(reference: string, lines: { variantId: string; quantity: number }[], opts?: { expiresAt?: Date; at?: Date }): void` | Holds every line or none. Throws `OutOfStockError` when a line cannot be held. A second call with the same reference holds the units a second time. | the caller authorizes |
+| `release(reference: string, opts?: { at?: Date }): number` | Lets go of the open holds of a reference and returns the units let go. It puts back no unit that `commit` sold: `restock` does. | the caller authorizes |
+| `commit(reference: string, opts?: { at?: Date }): number` | Turns the open holds of a reference into `sold` and returns the units sold. After the hold expired and was let go it returns 0 and sells nothing, and the app decides what a late payment does. | the caller authorizes |
+| `restock(reference: string, lines: { variantId: string; quantity: number }[], opts?: { note?: string; at?: Date }): void` | Writes a `returned` movement for each variant, for a refund. It does not check that the reference bought those units. | the caller authorizes |
+| `releaseExpired(now?: Date): number` | Lets go of every hold whose time is up and returns the number of holds. | the caller authorizes |
+| `stockLevels(variantIds?: string[]): StockLevel[]` | `{ variantId, onHand, available, reserved, lowStockAt, low }` for every variant with a movement, or for the given variants that have one. | the caller authorizes |
+| `stockPage(filter: { variantIds?: string[]; listed?: string[]; lowOnly?: boolean }, page: number, pageSize: number): StockPage` | `{ levels, total, page, pageSize }`, the fewest available first. Each variant of `listed` has a level of zero units before its first movement. | the caller authorizes |
+| `movementsOf(variantId: string, limit?: number, offset?: number): Movement[]` | The movements of a variant, newest first. The limit is 50 when left out. | the caller authorizes |
+| `reservationsOf(reference: string): Reservation[]` | The holds of a reference, with how each ended. | the caller authorizes |
+| `inventoryQuery(query: string, lowOnly: boolean, page: number): string` | The query string of the inventory page, such as `?q=mug&low=1&page=2`. Exported from `@elements/store-inventory/models`. | reads no stored data |
 
 A `Movement` and a `Reservation` have the columns of their tables.
 `OutOfStockError` has `variantId` and `available`, and its status code is
