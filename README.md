@@ -25,15 +25,29 @@ No key has to be set. Configuration lists the two optional keys.
 ### Setup
 
 ```ts setup/packages.ts
+import * as auth from "@elements/auth";
 import * as storeInventory from "@elements/store-inventory";
+import { StoreInventoryAction } from "@elements/store-inventory/models";
 
 storeInventory.configure({}, {
-  authorize: () => true,
+  authorize: (action) => {
+    switch (action) {
+      case StoreInventoryAction.Read:
+      case StoreInventoryAction.Adjust:
+        auth.requireRoles(["staff"]);
+
+        return true;
+
+      default:
+        return false;
+    }
+  },
 });
 ```
 
-`authorize` is required, and `() => true` allows every visitor. An app with
-sign-in allows its staff only, such as `() => session.isLoggedIn()`.
+`authorize` is required. This one allows a user who holds the `staff` role
+to read the stock and adjust it. The package refuses a person who is not
+signed in before it asks the hook.
 
 ### Routes
 
