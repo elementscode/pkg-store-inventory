@@ -1,6 +1,6 @@
 {
   name: "@elements/store-inventory",
-  description: "Inventory for an online store, or shop: stock counts from a record of every stock movement of each variant, holds on stock that is not paid for yet, and the merchant's inventory page.",
+  description: "Stock counts for an online store. It records every stock movement, holds stock for unpaid orders, and gives the merchant an inventory page.",
   keywords: ["e-commerce", "ecommerce", "sold out", "stock levels", "quantity", "reserved"],
   version: "0.1.0",
 
