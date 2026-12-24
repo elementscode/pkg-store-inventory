@@ -52,8 +52,15 @@ async function takeOne(variantId: string): Promise<Attempt> {
   }
 }
 
-/* How many holds a test races at once. */
-const PAIRS = 8;
+/*
+ * How many holds a test races at once. Each racing call runs on a connection
+ * of its own, and a test worker has 20. The last test starts two calls and
+ * three more for each hold, so 6 holds are 20 calls. A call past the 20th
+ * would not race: it would wait for a connection, and throw when none came
+ * free or Postgres opened no new one within 10 seconds. The test then counts
+ * a hold short for each call that threw.
+ */
+const PAIRS = 6;
 
 /* What one call came to: the number it returned, or the error it threw. */
 interface Outcome {
