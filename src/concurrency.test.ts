@@ -61,7 +61,8 @@ interface Outcome {
   error: unknown;
 }
 
-/* One call as a promise that keeps its error, so the calls beside it run on. */
+/* One call as a promise that keeps its error, so a call that throws does not
+   stop the other calls of the race. */
 async function attempt(run: () => Promise<number | void>): Promise<Outcome> {
   try {
     return { value: (await run()) ?? null, error: null };
