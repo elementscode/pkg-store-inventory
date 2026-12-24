@@ -286,7 +286,7 @@ function quantityClass(movement: Movement): string {
         <Button slot="actions" type="submit">Filter</Button>
       </ToolbarForm>
 
-      <ButtonLink e:if={filtered(data)} slot="empty" href={inventoryQuery("", false, 1)}>Clear the filters</ButtonLink>
+      <ButtonLink e:if={filtered(data)} slot="empty" href="?">Clear the filters</ButtonLink>
 
       <Table label="Inventory">
         <table>
