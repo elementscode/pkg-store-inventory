@@ -2,6 +2,7 @@ import { ValidationError, db } from "@elements/app";
 import { actingUserId, describeVariants, storeInventoryOptions } from "./configure";
 import {
   AtOptions,
+  MOST_UNITS,
   Movement,
   MovementKind,
   MovementOptions,
@@ -19,9 +20,9 @@ interface VariantCount {
   units: number;
 }
 
-/* A quantity is a whole number of units above zero. */
+/* A quantity is a whole number of units above zero, and MOST_UNITS at most. */
 function checkQuantity(quantity: number): void {
-  if (!Number.isInteger(quantity) || quantity <= 0) {
+  if (!Number.isInteger(quantity) || quantity <= 0 || quantity > MOST_UNITS) {
     throw new ValidationError("A quantity must be a whole number above zero.");
   }
 }
@@ -46,7 +47,12 @@ function mergeLines(lines: StockLine[]): StockLine[] {
     merged.set(line.variantId, (merged.get(line.variantId) ?? 0) + line.quantity);
   }
 
-  return [...merged].map(([variantId, quantity]) => ({ variantId, quantity }));
+  return [...merged].map(([variantId, quantity]) => {
+    // Two lines of one variant are one movement, with the same bound.
+    checkQuantity(quantity);
+
+    return { variantId, quantity };
+  });
 }
 
 /* A count per variant as a record, with 0 for a variant that has no row. */
@@ -101,7 +107,7 @@ export function available(variantIds: string[]): Record<string, number> {
   const rows = db.query<VariantCount>`
     select
       variantId,
-      sum(quantity)::int as units
+      sum(quantity)::bigint as units
     from storeInventory.movements
     where variantId = any(${variantIds}::uuid[])
     group by variantId
@@ -120,7 +126,7 @@ export function onHand(variantIds: string[]): Record<string, number> {
   const rows = db.query<VariantCount>`
     select
       variantId,
-      sum(quantity)::int as units
+      sum(quantity)::bigint as units
     from storeInventory.movements
     where
       variantId = any(${variantIds}::uuid[])
@@ -159,14 +165,14 @@ export function receive(variantId: string, quantity: number, opts: MovementOptio
 }
 
 /**
- * Corrects the stock of a variant by a number of units, up or down. It
- * throws an OutOfStockError for a change that would take the available
+ * Corrects the stock of a variant by a number of units, up or down, and
+ * MOST_UNITS at most either way. It throws an OutOfStockError for a change that would take the available
  * units below zero, and the database refuses the same write.
  *
  * @server
  */
 export function adjust(variantId: string, delta: number, opts: MovementOptions = {}): void {
-  if (!Number.isInteger(delta) || delta === 0) {
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > MOST_UNITS) {
     throw new ValidationError("An adjustment is a whole number of units, above or below zero.");
   }
 
@@ -560,8 +566,8 @@ export function stockLevels(variantIds?: string[]): StockLevel[] {
       coalesce(
         sum(quantity) filter (where kind in ('received', 'adjusted', 'sold', 'returned')),
         0
-      )::int as onHand,
-      sum(quantity)::int as available
+      )::bigint as onHand,
+      sum(quantity)::bigint as available
     from storeInventory.movements
     where
       ${variantIds === undefined}::boolean
@@ -641,8 +647,8 @@ export function stockPage(filter: StockFilter, page: number, pageSize: number): 
           sum(movement.quantity)
             filter (where movement.kind in ('received', 'adjusted', 'sold', 'returned')),
           0
-        )::int as onHand,
-        coalesce(sum(movement.quantity), 0)::int as available
+        )::bigint as onHand,
+        coalesce(sum(movement.quantity), 0)::bigint as available
       from (
         select variantId
         from storeInventory.movements

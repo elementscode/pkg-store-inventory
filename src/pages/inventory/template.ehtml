@@ -13,7 +13,7 @@ import { Sheet, SheetBody } from "@elements/ui/sheet";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
-import { Movement, inventoryQuery, kindName, onHandChange, reservedChange, signedQuantity } from "../../models";
+import { MOST_UNITS, Movement, inventoryQuery, kindName, onHandChange, reservedChange, signedQuantity } from "../../models";
 import { adjustStock, variantMovements } from "../../rpc";
 
 /**
@@ -371,6 +371,7 @@ function changeText(change: number | null): string {
               name="delta"
               value={form.delta}
               min={-form.available}
+              max={MOST_UNITS}
               step={1}
               placeholder="0"
             />

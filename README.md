@@ -162,6 +162,11 @@ functions under Permissions each check access themselves.
 | `reservationsOf(reference: string): Reservation[]` | The holds of a reference, with how each ended. | the caller authorizes |
 | `inventoryQuery(query: string, lowOnly: boolean, page: number): string` | The query string of the inventory page, such as `?q=mug&low=1&page=2`. Exported from `@elements/store-inventory/models`. | reads no stored data |
 
+The maximum of a `quantity` and of a `delta`, up or down, is 1,000,000
+units, the constant `MOST_UNITS` of `@elements/store-inventory/models`. A
+larger number throws a `ValidationError`, and so does the `@rpc` function
+`adjustStock`.
+
 A `Movement` and a `Reservation` have the columns of their tables.
 `OutOfStockError` has `variantId` and `available`, and its status code is
 409. Its message can be shown to a shopper and names the variant by the

@@ -57,6 +57,13 @@ export const RESERVATION_STATUSES: ReservationStatus[] = [
   ReservationStatus.Released,
 ];
 
+/**
+ * The most units one movement adds or takes away: the largest quantity
+ * receive, reserve and restock take for a variant, and the largest change,
+ * up or down, of an adjustment.
+ */
+export const MOST_UNITS = 1_000_000;
+
 /** One change to the stock of a variant. quantity is signed: minus takes units away. */
 export interface Movement {
   id: string;

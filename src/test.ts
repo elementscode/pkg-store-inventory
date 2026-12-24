@@ -1,6 +1,7 @@
-import { ValidationError, test, assert, equal, throws } from "@elements/app";
+import { ValidationError, db, session, test, assert, equal, throws } from "@elements/app";
 import { configure } from "./configure";
-import { MovementKind, OutOfStockError, ReservationStatus } from "./models";
+import { MOST_UNITS, MovementKind, OutOfStockError, ReservationStatus } from "./models";
+import { adjustStock } from "./rpc";
 import {
   adjust,
   available,
@@ -14,6 +15,7 @@ import {
   reserve,
   restock,
   stockLevels,
+  stockPage,
 } from "./services";
 
 /* A variant or an order nothing else uses. */
@@ -94,6 +96,53 @@ test("store inventory", () => {
     equal(available([variantId])[variantId], 8);
     equal(onHand([variantId])[variantId], 8);
     equal(movementsOf(variantId)[0].note, null);
+  });
+
+  test("a movement of more than a million units is refused, and stock above the range of a 32-bit integer is still read", () => {
+    session.login(newId());
+    configure({}, { authorize: () => true });
+
+    const variantId = stocked(5);
+    const refused = throws(() => adjustStock(variantId, 2147483647, ""));
+
+    assert(refused instanceof ValidationError, `adjustStock threw ${refused}`);
+    assert(throws(() => adjustStock(variantId, MOST_UNITS + 1, "")) instanceof ValidationError);
+    assert(throws(() => adjust(variantId, -(MOST_UNITS + 1))) instanceof ValidationError);
+    assert(throws(() => receive(variantId, MOST_UNITS + 1)) instanceof ValidationError);
+    assert(throws(() => restock(newId(), [{ variantId, quantity: MOST_UNITS + 1 }])) instanceof ValidationError);
+
+    const twice = [{ variantId, quantity: MOST_UNITS }, { variantId, quantity: 1 }];
+
+    assert(throws(() => reserve(newId(), twice)) instanceof ValidationError);
+    equal(available([variantId])[variantId], 5);
+    equal(movementsOf(variantId).length, 1);
+
+    // The largest adjustment is taken, and 2,200 receipts of a million
+    // units each sum to more than a 32-bit integer holds.
+    equal(adjustStock(variantId, MOST_UNITS, "").available, MOST_UNITS + 5);
+
+    db.query`
+      insert into storeInventory.movements (
+        variantId,
+        kind,
+        quantity,
+        occurredAt
+      )
+      select
+        ${variantId}::uuid,
+        'received',
+        ${MOST_UNITS}::integer,
+        now()
+      from generate_series(1, 2200)
+    `;
+
+    const units = 2201 * MOST_UNITS + 5;
+
+    equal(available([variantId])[variantId], units);
+    equal(onHand([variantId])[variantId], units);
+    equal(stockLevels([variantId])[0].available, units);
+    equal(stockPage({ variantIds: [variantId] }, 1, 25).levels[0].onHand, units);
+    equal(adjustStock(variantId, -5, "").available, units - 5);
   });
 
   test("adjust refuses a change that would take available below zero", () => {
