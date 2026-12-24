@@ -133,10 +133,10 @@ canceled order lets them go. Add the three to the hooks of
 An app with no orders package calls `reserve`, `commit` and `release` from
 its own order code, with the order's id.
 
-The store scaffold shows this package in a full app:
-`apps/store/setup/packages.ts` and `apps/store/app/pages/b/inventory`. Its
-`apps/store/app/shared/wiring.ts` also sells an order whose hold ran out
-before the payment arrived, and restocks a refund.
+`elements scaffold show store` describes the store scaffold, which uses this
+package in `setup/packages.ts` and `app/pages/b/inventory`. Its
+`app/shared/wiring.ts` also sells an order whose hold ran out before the
+payment arrived, and restocks a refund.
 
 ## Exports
 
