@@ -206,23 +206,36 @@ export function adjust(variantId: string, delta: number, opts: MovementOptions =
 /*
  * Lets go of the open reservations of some variants whose time is up, and
  * writes a released movement for each. It only adds to what is available,
- * so it needs no lock.
+ * so it needs no lock of a variant.
+ *
+ * Every statement in this file that ends reservations first locks their
+ * rows in the order of their ids. Two calls that end the same rows, such as
+ * the expiry job and a cancel, then never each hold a row the other waits
+ * for.
  */
 function releaseExpiredOf(variantIds: string[], at: Date): void {
   db.query`
-    with ended as (
-      update storeInventory.reservations
-      set
-        status = 'released',
-        endedAt = ${at}::timestamptz
+    with due as (
+      select id
+      from storeInventory.reservations
       where
         status = 'open'
         and expiresAt <= ${at}::timestamptz
         and variantId = any(${variantIds}::uuid[])
+      order by id
+      for update
+    ),
+    ended as (
+      update storeInventory.reservations as held
+      set
+        status = 'released',
+        endedAt = ${at}::timestamptz
+      from due
+      where held.id = due.id
       returning
-        variantId,
-        quantity,
-        reference
+        held.variantId,
+        held.quantity,
+        held.reference
     )
     insert into storeInventory.movements (
       variantId,
@@ -324,17 +337,25 @@ export function release(reference: string, opts: AtOptions = {}): number {
   const at = opts.at ?? new Date();
 
   const rows = db.query<{ quantity: number }>`
-    with ended as (
-      update storeInventory.reservations
-      set
-        status = 'released',
-        endedAt = ${at}::timestamptz
+    with due as (
+      select id
+      from storeInventory.reservations
       where
         reference = ${reference}::uuid
         and status = 'open'
+      order by id
+      for update
+    ),
+    ended as (
+      update storeInventory.reservations as held
+      set
+        status = 'released',
+        endedAt = ${at}::timestamptz
+      from due
+      where held.id = due.id
       returning
-        variantId,
-        quantity
+        held.variantId,
+        held.quantity
     )
     insert into storeInventory.movements (
       variantId,
@@ -368,43 +389,72 @@ export function release(reference: string, opts: AtOptions = {}): number {
 export function commit(reference: string, opts: AtOptions = {}): number {
   const at = opts.at ?? new Date();
 
-  const rows = db.query<{ quantity: number }>`
-    with ended as (
-      update storeInventory.reservations
-      set
-        status = 'committed',
-        endedAt = ${at}::timestamptz
+  const rows = db.tx((): { quantity: number }[] => {
+    const held = db.query<{ variantId: string }>`
+      select variantId
+      from storeInventory.reservations
       where
         reference = ${reference}::uuid
         and status = 'open'
-      returning
+    `.all();
+
+    if (held.length === 0) {
+      return [];
+    }
+
+    // A sold movement takes the lock of its variant. reserve takes that
+    // lock before it ends the expired holds of the variant, so the lock is
+    // taken here before the holds are ended too. In the other order, a
+    // payment for an expired hold and a new hold on its variant would each
+    // wait for the other.
+    lockVariants(held.map((row) => row.variantId));
+
+    return db.query<{ quantity: number }>`
+      with due as (
+        select id
+        from storeInventory.reservations
+        where
+          reference = ${reference}::uuid
+          and status = 'open'
+        order by id
+        for update
+      ),
+      ended as (
+        update storeInventory.reservations as held
+        set
+          status = 'committed',
+          endedAt = ${at}::timestamptz
+        from due
+        where held.id = due.id
+        returning
+          held.variantId,
+          held.quantity
+      )
+      insert into storeInventory.movements (
         variantId,
-        quantity
-    )
-    insert into storeInventory.movements (
-      variantId,
-      kind,
-      quantity,
-      reference,
-      occurredAt
-    )
-    select
-      ended.variantId,
-      step.kind,
-      ended.quantity * step.sign,
-      ${reference}::uuid,
-      ${at}::timestamptz
-    from ended
-    cross join (
-      values
-        ('released'::storeInventory.movementKind, 1),
-        ('sold'::storeInventory.movementKind, -1)
-    ) as step (kind, sign)
-    order by
-      ended.variantId,
-      step.sign desc
-    returning quantity
-  `.all();
+        kind,
+        quantity,
+        reference,
+        occurredAt
+      )
+      select
+        ended.variantId,
+        step.kind,
+        ended.quantity * step.sign,
+        ${reference}::uuid,
+        ${at}::timestamptz
+      from ended
+      cross join (
+        values
+          ('released'::storeInventory.movementKind, 1),
+          ('sold'::storeInventory.movementKind, -1)
+      ) as step (kind, sign)
+      order by
+        ended.variantId,
+        step.sign desc
+      returning quantity
+    `.all();
+  });
 
   return rows.reduce((sum, row) => sum + Math.max(row.quantity, 0), 0);
 }
@@ -454,18 +504,26 @@ export function restock(reference: string, lines: StockLine[], opts: MovementOpt
  */
 export function releaseExpired(now: Date = new Date()): number {
   const rows = db.query<{ id: string }>`
-    with ended as (
-      update storeInventory.reservations
-      set
-        status = 'released',
-        endedAt = ${now}::timestamptz
+    with due as (
+      select id
+      from storeInventory.reservations
       where
         status = 'open'
         and expiresAt <= ${now}::timestamptz
+      order by id
+      for update
+    ),
+    ended as (
+      update storeInventory.reservations as held
+      set
+        status = 'released',
+        endedAt = ${now}::timestamptz
+      from due
+      where held.id = due.id
       returning
-        variantId,
-        quantity,
-        reference
+        held.variantId,
+        held.quantity,
+        held.reference
     )
     insert into storeInventory.movements (
       variantId,
