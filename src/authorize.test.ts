@@ -1,5 +1,6 @@
-import { AuthError, ForbiddenError, Request, Response, test, assert, equal, throws } from "@elements/app";
+import { AuthError, ForbiddenError, Request, Response, session, test, assert, equal, throws } from "@elements/app";
 import { configure } from "./configure";
+import * as rpcs from "./rpc";
 import { StoreInventoryAction } from "./models";
 import inventoryLoad from "./pages/inventory";
 import { adjustStock, variantMovements } from "./rpc";
@@ -12,10 +13,18 @@ const RESPONSE = {} as unknown as Response;
 
 const ACTIONS = [StoreInventoryAction.Read, StoreInventoryAction.Adjust];
 
-/* A variant with ten units, received before the hook under test is set. */
+/* Counts the movements of a variant, which is how a test sees that a
+   refused call wrote nothing. */
+function movementCount(variantId: string): number {
+  return movementsOf(variantId, 500).length;
+}
+
+/* A variant with ten units, received before the hook under test is set,
+   with a user signed in to the test's session. */
 function stocked(): string {
   const variantId = crypto.randomUUID();
 
+  session.login(crypto.randomUUID());
   configure();
   receive(variantId, 10);
 
@@ -74,6 +83,44 @@ function refusesOnly(refused: StoreInventoryAction): void {
 }
 
 test("authorize", () => {
+  test("with nobody signed in and a hook that allows everyone, every load and rpc refuses and writes nothing", () => {
+    const variantId = crypto.randomUUID();
+    let asked = 0;
+
+    configure();
+    receive(variantId, 10);
+
+    configure({}, {
+      authorize: () => {
+        asked += 1;
+
+        return true;
+      },
+    });
+
+    const calls = guarded(variantId);
+    const named = ACTIONS.flatMap((action) => Object.keys(calls[action]));
+
+    // Every @rpc function of the package is in the table, so a new one
+    // cannot be left out of this test.
+    for (const name of Object.keys(rpcs)) {
+      assert(named.includes(name), `${name} is an rpc this test does not call`);
+    }
+
+    for (const action of ACTIONS) {
+      for (const [name, call] of Object.entries(calls[action])) {
+        const err = throws(call);
+
+        assert(err instanceof ForbiddenError, `${name} threw ${err}`);
+        equal(err.message, "");
+      }
+    }
+
+    equal(asked, 0);
+    equal(available([variantId])[variantId], 10);
+    equal(movementCount(variantId), 1);
+  });
+
   test("a hook that refuses Read refuses the page's load and the history, and not an adjustment", () => {
     refusesOnly(StoreInventoryAction.Read);
   });

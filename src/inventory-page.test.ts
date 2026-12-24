@@ -1,4 +1,4 @@
-import { Request, Response, test, assert, equal } from "@elements/app";
+import { Request, Response, session, test, assert, equal } from "@elements/app";
 import { configure } from "./configure";
 import { MovementKind, StoreInventoryAction, inventoryQuery, onHandChange, reservedChange } from "./models";
 import load from "./pages/inventory";
@@ -43,6 +43,8 @@ async function findVariants(query: string): Promise<string[]> {
 
 function setUp(allowAdjust: boolean, search: boolean = true): void {
   asked = [];
+
+  session.login(crypto.randomUUID());
 
   configure({ lowStockAt: 3 }, {
     authorize: (action) => {
@@ -176,6 +178,8 @@ test("inventory page", () => {
   test("a variant the hook does not describe is listed by its id", () => {
     const unknown = crypto.randomUUID();
 
+    session.login(crypto.randomUUID());
+
     configure({}, {
       authorize: () => true,
       describeVariants: () => [],
@@ -306,6 +310,8 @@ test("inventory page", () => {
     TITLES[unmoved] = { title: `Oak Tray ${word} / Wide`, sku: "TRAY-2", photoUrl: null };
 
     asked = [];
+
+    session.login(crypto.randomUUID());
 
     configure({ lowStockAt: 3 }, {
       authorize: () => true,

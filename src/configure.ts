@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@elements/app";
+import { ForbiddenError, session } from "@elements/app";
 import { StoreInventoryAction, VariantDescription } from "./models";
 
 /**
@@ -63,6 +63,14 @@ const DEFAULTS: Required<StoreInventoryOptions> = {
   reservationMinutes: 30,
 };
 
+/*
+ * The actions a person who is not signed in may be allowed by the app's
+ * hook. There are none: reading the stock and adjusting it are both the
+ * merchant's. The stock functions an app calls from its own hooks, such as
+ * reserve and commit, ask for no action.
+ */
+const PUBLIC_ACTIONS: StoreInventoryAction[] = [];
+
 let options: Required<StoreInventoryOptions> = DEFAULTS;
 
 let hooks: StoreInventoryHooks = {};
@@ -84,8 +92,9 @@ export function storeInventoryOptions(): Required<StoreInventoryOptions> {
 }
 
 /**
- * Throws a ForbiddenError unless the app's `authorize` hook returns true
- * for the action. The package decides: a missing hook, false, no return
+ * Throws a ForbiddenError unless somebody is signed in and the app's
+ * `authorize` hook returns true for the action. With nobody signed in the
+ * hook is not asked. The package decides: a missing hook, false, no return
  * value or any other value refuses. An error the hook throws passes through
  * unchanged. The hook's answer is waited for, so a hook that reads the
  * user's roles from the database refuses before anything is loaded or
@@ -100,6 +109,11 @@ export function authorize(action: StoreInventoryAction): void {
 
 /** @server */
 export async function authorizeAsync(action: StoreInventoryAction): Promise<void> {
+  // Nobody is signed in: the package refuses, and the hook is not asked.
+  if (!PUBLIC_ACTIONS.includes(action) && !session.isLoggedIn()) {
+    throw new ForbiddenError();
+  }
+
   if (!hooks.authorize) {
     throw new ForbiddenError(
       "@elements/store-inventory: pass an authorize function to storeInventory.configure().",
