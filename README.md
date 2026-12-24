@@ -58,6 +58,7 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/inventory/template.ehtml
+import "#app/shared/styles/page.css";
 import type { InventoryData } from "@elements/store-inventory/pages/inventory";
 import { Inventory } from "@elements/store-inventory/pages/inventory/template";
 
