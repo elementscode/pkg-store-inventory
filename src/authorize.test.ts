@@ -111,8 +111,7 @@ test("authorize", () => {
       for (const [name, call] of Object.entries(calls[action])) {
         const err = throws(call);
 
-        assert(err instanceof ForbiddenError, `${name} threw ${err}`);
-        equal(err.message, "");
+        assert(err instanceof AuthError, `${name} threw ${err}`);
       }
     }
 

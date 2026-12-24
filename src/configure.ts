@@ -1,4 +1,4 @@
-import { ForbiddenError, session } from "@elements/app";
+import { AuthError, ForbiddenError, session } from "@elements/app";
 import { StoreInventoryAction, VariantDescription } from "./models";
 
 /**
@@ -92,8 +92,8 @@ export function storeInventoryOptions(): Required<StoreInventoryOptions> {
 }
 
 /**
- * Throws a ForbiddenError unless somebody is signed in and the app's
- * `authorize` hook returns true for the action. With nobody signed in the
+ * Throws a ForbiddenError unless the app's `authorize` hook returns true
+ * for the action. With nobody signed in it throws an AuthError and the
  * hook is not asked. The package decides: a missing hook, false, no return
  * value or any other value refuses. An error the hook throws passes through
  * unchanged. The hook's answer is waited for, so a hook that reads the
@@ -109,9 +109,11 @@ export function authorize(action: StoreInventoryAction): void {
 
 /** @server */
 export async function authorizeAsync(action: StoreInventoryAction): Promise<void> {
-  // Nobody is signed in: the package refuses, and the hook is not asked.
+  // Nobody is signed in: the package refuses with the error a missing
+  // sign-in gives, so an app's sign-in redirect answers it, and the hook is
+  // not asked.
   if (!PUBLIC_ACTIONS.includes(action) && !session.isLoggedIn()) {
-    throw new ForbiddenError();
+    throw new AuthError();
   }
 
   if (!hooks.authorize) {
