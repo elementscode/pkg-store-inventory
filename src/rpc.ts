@@ -2,6 +2,9 @@ import { authorize } from "./configure";
 import { MovementPage, StockLevel, StoreInventoryAction } from "./models";
 import { adjust, movementsOf, stockLevels } from "./services";
 
+/** The most characters of the note of an adjustment. A longer note is cut. */
+const MOST_NOTE = 500;
+
 /** How many movements the history reads at a time. */
 const HISTORY_PAGE_SIZE = 25;
 
@@ -14,7 +17,11 @@ const HISTORY_PAGE_SIZE = 25;
 export function adjustStock(variantId: string, delta: number, note: string): StockLevel {
   authorize(StoreInventoryAction.Adjust);
 
-  adjust(variantId, delta, { note });
+  // The variant's stock comes back, so its reader's action is asked too,
+  // before anything is written.
+  authorize(StoreInventoryAction.Read);
+
+  adjust(variantId, delta, { note: typeof note === "string" ? note.slice(0, MOST_NOTE) : "" });
 
   return stockLevels([variantId])[0];
 }

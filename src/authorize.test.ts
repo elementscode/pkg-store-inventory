@@ -120,8 +120,28 @@ test("authorize", () => {
     equal(movementCount(variantId), 1);
   });
 
-  test("a hook that refuses Read refuses the page's load and the history, and not an adjustment", () => {
-    refusesOnly(StoreInventoryAction.Read);
+  test("a hook that refuses Read refuses the page's load, the history, and an adjustment, which returns the stock", () => {
+    const variantId = stocked();
+
+    refuse(StoreInventoryAction.Read);
+
+    assert(throws(() => inventoryLoad(REQUEST, RESPONSE)) instanceof ForbiddenError, "the page's load");
+    assert(throws(() => variantMovements(variantId)) instanceof ForbiddenError, "the history");
+    assert(throws(() => adjustStock(variantId, -1, "Counted")) instanceof ForbiddenError, "an adjustment");
+
+    configure();
+
+    equal(available([variantId])[variantId], 10);
+    equal(movementCount(variantId), 1);
+  });
+
+  test("the note of an adjustment is cut to 500 characters", () => {
+    const variantId = stocked();
+
+    configure({}, { authorize: () => true });
+    adjustStock(variantId, -1, "n".repeat(200000));
+
+    equal(movementsOf(variantId)[0].note?.length, 500);
   });
 
   test("a hook that refuses Adjust refuses adjustStock, and the page loads without its Adjust buttons", () => {

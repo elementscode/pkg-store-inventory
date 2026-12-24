@@ -205,7 +205,7 @@ An app that sets an option adds a `storeInventory` section to its
 | `StoreInventoryAction` | Guards |
 |---|---|
 | `Read` | The inventory page's `load`, and the `@rpc` function `variantMovements`. |
-| `Adjust` | The `@rpc` function `adjustStock` of the Adjust dialog. A session without it gets the list with no Adjust buttons. |
+| `Adjust` | The `@rpc` function `adjustStock` of the Adjust dialog, which also asks `Read` because it returns the variant's stock. The maximum length of its note is 500 characters, and a longer note is cut. A session without it gets the list with no Adjust buttons. |
 
 ## Tables
 
