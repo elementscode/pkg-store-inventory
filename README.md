@@ -92,32 +92,12 @@ import { Inventory } from "@elements/store-inventory/pages/inventory/template";
 
 ### Hooks
 
-The page lists a variant once the variant has a stock movement. An app
-writes a new variant's first movement by calling `receive`. This program
-receives 10 units of each variant of `@elements/store-catalog` that has no
-stock movement yet. Run it with `elements run app/stock.ts`:
-
-```ts app/stock.ts
-import "../setup";
-import * as storeCatalog from "@elements/store-catalog";
-import * as storeInventory from "@elements/store-inventory";
-
-function receiveNewVariants(): void {
-  const counted = new Set(storeInventory.stockLevels().map((level) => level.variantId));
-
-  for (const variant of storeCatalog.allVariants()) {
-    if (!counted.has(variant.variantId)) {
-      storeInventory.receive(variant.variantId, 10);
-    }
-  }
-}
-
-receiveNewVariants();
-```
-
-**`@elements/store-catalog`, through `describeVariants` and `findVariants`.**
-With neither hook a row shows the variant's id and the page has no search.
-Add both to the hooks of `storeInventory.configure`, with
+**`@elements/store-catalog`, through `listVariants`, `describeVariants` and
+`findVariants`.** `listVariants` names every variant, so the page lists a
+variant nothing has moved yet with zero units. Without it the page lists a
+variant once the variant has a stock movement. Without `describeVariants` a
+row shows the variant's id, and without `findVariants` the page has no
+search. Add the three to the hooks of `storeInventory.configure`, with
 `import * as storeCatalog from "@elements/store-catalog";`:
 
 ```ts setup/packages.ts
@@ -130,6 +110,7 @@ Add both to the hooks of `storeInventory.configure`, with
     }));
   },
   findVariants: (query) => storeCatalog.findVariantIds(query),
+  listVariants: () => storeCatalog.allVariants().map((variant) => variant.variantId),
 ```
 
 `/photos` is where the app mounts the catalog's photo router.
@@ -175,7 +156,7 @@ at that instant, and now when `at` is left out.
 | `restock(reference: string, lines: { variantId: string; quantity: number }[], opts?: { note?: string; at?: Date }): void` | Writes a `returned` movement for each variant, for a refund. It does not check that the reference bought those units. |
 | `releaseExpired(now?: Date): number` | Lets go of every hold whose time is up. Returns the number of holds let go. No job of the package calls it: the app's cron line under Routes does. |
 | `stockLevels(variantIds?: string[]): StockLevel[]` | `{ variantId, onHand, available, reserved, lowStockAt, low }` for every variant with a movement, or for the given variants that have one. A variant with no movement has no entry. |
-| `stockPage(filter: { variantIds?: string[]; lowOnly?: boolean }, page: number, pageSize: number): StockPage` | One page of stock levels: `{ levels, total, page, pageSize }`. The fewest available come first, then the variant's id. A page past the last page is read as the last page. |
+| `stockPage(filter: { variantIds?: string[]; listed?: string[]; lowOnly?: boolean }, page: number, pageSize: number): StockPage` | One page of stock levels: `{ levels, total, page, pageSize }`. A variant has a level once it has a movement, and each variant of `listed` has one from the start, of zero units. The fewest available come first, then the variant's id. A page past the last page is read as the last page. |
 | `movementsOf(variantId: string, limit?: number, offset?: number): Movement[]` | The movements of a variant, newest first, then by id. The limit is 50 and the offset 0 when left out. |
 | `reservationsOf(reference: string): Reservation[]` | The holds of a reference, with how each ended. |
 | `inventoryQuery(query: string, lowOnly: boolean, page: number): string` | The query string of one page of the inventory page, such as `?q=mug&low=1&page=2`. Exported from `@elements/store-inventory/models`. |
@@ -198,6 +179,7 @@ Every hook may return a promise, and the package waits for it.
 | `authorize` | `(action: StoreInventoryAction) => boolean \| Promise<boolean>` | Returns `true` to allow the action. `false`, no return value and no hook refuse with `ForbiddenError`. An error the hook throws, such as `AuthError`, is thrown on unchanged. |
 | `describeVariants` | `(variantIds: string[]) => VariantDescription[] \| Promise<VariantDescription[]>` | The title, SKU and photo of each variant, for the page and for the message of an `OutOfStockError`. |
 | `findVariants` | `(query: string) => string[] \| Promise<string[]>` | The ids of the variants whose title or SKU matches the words typed in the page's search. |
+| `listVariants` | `() => string[] \| Promise<string[]>` | The id of every variant the app sells. The page lists each of them, with zero units for a variant that has no movement. With no hook the page lists a variant once it has a movement. |
 | `currentUserId` | `() => string \| null \| Promise<string \| null>` | The signed-in user's id. `receive`, `adjust` and `restock` store it on the movement. With no hook the movement has no user. |
 
 ```ts
@@ -215,7 +197,8 @@ interface VariantDescription {
 |---|---|---|---|
 | `pages/inventory` | `<Inventory>` | `InventoryData` | query `q` (search words), `low` (`1` for low stock only) and `page` |
 
-The page lists 25 variants a page, the fewest available first: title, SKU,
+The page lists every variant the `listVariants` hook names and every
+variant with a movement, 25 a page, the fewest available first: title, SKU,
 available, on hand, reserved and a status of In stock, Low or Sold out. The
 search, the low stock filter and the page number are in the query string of
 the page's own address. Adjust opens a dialog with the units to add or take

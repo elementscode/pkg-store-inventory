@@ -44,6 +44,14 @@ export interface StoreInventoryHooks {
   findVariants?: (query: string) => string[] | Promise<string[]>;
 
   /**
+   * Returns the id of every variant the app sells, so the inventory page
+   * lists a variant that has no stock movement yet, with zero units. An
+   * app passes the ids of its catalog's variants. Without the hook the
+   * page lists a variant once it has a movement.
+   */
+  listVariants?: () => string[] | Promise<string[]>;
+
+  /**
    * The id of the signed-in user, or null. receive(), adjust() and
    * restock() store it on the movement they write.
    */
@@ -166,6 +174,29 @@ export async function findVariantsAsync(query: string): Promise<string[]> {
   }
 
   return await hooks.findVariants(query);
+}
+
+/**
+ * The id of every variant the app's `listVariants` hook names. With no hook
+ * it names none. The build sends each call to listVariantsAsync and awaits
+ * it.
+ *
+ * @server
+ * @redirect to=listVariantsAsync
+ */
+export function listVariants(): string[] {
+  throw new Error(
+    "@elements/store-inventory: listVariants() is called through listVariantsAsync().",
+  );
+}
+
+/** @server */
+export async function listVariantsAsync(): Promise<string[]> {
+  if (!hooks.listVariants) {
+    return [];
+  }
+
+  return await hooks.listVariants();
 }
 
 /**

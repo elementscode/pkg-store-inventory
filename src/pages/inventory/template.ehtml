@@ -234,8 +234,8 @@ function quantityClass(movement: Movement): string {
 }
 
 /**
- * The whole content of the inventory page: one page of the variants that
- * have stock movements, each with its title, SKU, units on hand, reserved
+ * The whole content of the inventory page: one page of the app's
+ * variants, each with its title, SKU, units on hand, reserved
  * and available and a mark when it is low, a search and a low stock filter
  * that are kept in the URL, an Adjust button that opens a dialog for the
  * change and a note, and a title that opens the movement history of its

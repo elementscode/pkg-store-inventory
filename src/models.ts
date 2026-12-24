@@ -108,11 +108,14 @@ export interface StockLevel {
 
 /**
  * Which variants a page of stock is narrowed to. variantIds keeps only
- * those variants, and left out keeps every variant. lowOnly keeps the
+ * those variants, and left out keeps every variant. listed names variants
+ * the page has even when they have no movement, with zero units: without
+ * it a variant is on the page once it has a movement. lowOnly keeps the
  * variants whose available units are at or under lowStockAt.
  */
 export interface StockFilter {
   variantIds?: string[];
+  listed?: string[];
   lowOnly?: boolean;
 }
 

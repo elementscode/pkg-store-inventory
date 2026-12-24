@@ -582,7 +582,9 @@ export function stockLevels(variantIds?: string[]): StockLevel[] {
 
 /**
  * One page of stock levels, for a list that grows with the catalog. It
- * reads pageSize variants and counts the ones the filter keeps. The
+ * reads pageSize variants and counts the ones the filter keeps. A variant
+ * has a level once it has a movement, and each variant of filter.listed
+ * has one from the start, of zero units. The
  * variants with the fewest units available come first, and variants with
  * the same count are in the order of their ids, so no two pages share a
  * row.
@@ -593,19 +595,30 @@ export function stockPage(filter: StockFilter, page: number, pageSize: number): 
   const lowStockAt = storeInventoryOptions().lowStockAt;
   const everyVariant = filter.variantIds === undefined;
   const variantIds = filter.variantIds ?? [];
+  const listed = filter.listed ?? [];
   const everyLevel = filter.lowOnly !== true;
 
   const counted = db.query<{ total: number }>`
     select count(*)::int as total
     from (
       select
-        variantId,
-        sum(quantity) as available
-      from storeInventory.movements
-      where
-        ${everyVariant}::boolean
-        or variantId = any(${variantIds}::uuid[])
-      group by variantId
+        variant.variantId,
+        coalesce(sum(movement.quantity), 0) as available
+      from (
+        select variantId
+        from storeInventory.movements
+        where
+          ${everyVariant}::boolean
+          or variantId = any(${variantIds}::uuid[])
+        union
+        select named.variantId
+        from unnest(${listed}::uuid[]) as named (variantId)
+        where
+          ${everyVariant}::boolean
+          or named.variantId = any(${variantIds}::uuid[])
+      ) as variant
+      left join storeInventory.movements movement on movement.variantId = variant.variantId
+      group by variant.variantId
     ) as level
     where
       ${everyLevel}::boolean
@@ -623,17 +636,28 @@ export function stockPage(filter: StockFilter, page: number, pageSize: number): 
       level.available
     from (
       select
-        variantId,
+        variant.variantId,
         coalesce(
-          sum(quantity) filter (where kind in ('received', 'adjusted', 'sold', 'returned')),
+          sum(movement.quantity)
+            filter (where movement.kind in ('received', 'adjusted', 'sold', 'returned')),
           0
         )::int as onHand,
-        sum(quantity)::int as available
-      from storeInventory.movements
-      where
-        ${everyVariant}::boolean
-        or variantId = any(${variantIds}::uuid[])
-      group by variantId
+        coalesce(sum(movement.quantity), 0)::int as available
+      from (
+        select variantId
+        from storeInventory.movements
+        where
+          ${everyVariant}::boolean
+          or variantId = any(${variantIds}::uuid[])
+        union
+        select named.variantId
+        from unnest(${listed}::uuid[]) as named (variantId)
+        where
+          ${everyVariant}::boolean
+          or named.variantId = any(${variantIds}::uuid[])
+      ) as variant
+      left join storeInventory.movements movement on movement.variantId = variant.variantId
+      group by variant.variantId
     ) as level
     where
       ${everyLevel}::boolean

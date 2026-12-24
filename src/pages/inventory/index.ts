@@ -1,5 +1,11 @@
 import { Request, Response } from "@elements/app";
-import { authorize, canFindVariants, describeVariants, findVariants } from "../../configure";
+import {
+  authorize,
+  canFindVariants,
+  describeVariants,
+  findVariants,
+  listVariants,
+} from "../../configure";
 import { StockFilter, StockLevel, StoreInventoryAction } from "../../models";
 import { stockPage } from "../../services";
 
@@ -24,9 +30,10 @@ export interface InventoryFilter {
 
 /**
  * What the inventory page shows. title is the page's title, for the app's
- * <title>. rows is one page of the
- * variants that have a movement and that the filter keeps, the ones with
- * the fewest units available first. total is the count of those variants
+ * <title>. rows is one page of the variants the filter keeps: every
+ * variant the app's listVariants hook names and every variant that has a
+ * movement, the ones with the fewest units available first. A variant
+ * nothing has moved yet has zero units. total is the count of those variants
  * on every page together. page is the page that was read, counted from 1,
  * and pageSize is the most rows on a page. filter is the `q` and `low` of
  * the query string. canSearch is whether the app passed a findVariants
@@ -67,14 +74,19 @@ function filterOf(req: Request, canSearch: boolean): InventoryFilter {
   };
 }
 
-/* The stock filter for the page's filter. The app's hook turns the search
-   words into the ids of the variants they match. */
+/* The stock filter for the page's filter. With no search the page has
+   every variant the app's listVariants hook names and every variant with a
+   movement. With a search the app's findVariants hook turns the words into
+   the ids of the variants they match. A variant nothing has moved yet is
+   listed either way, with zero units. */
 function stockFilterOf(filter: InventoryFilter): StockFilter {
   if (filter.query === "") {
-    return { lowOnly: filter.lowOnly };
+    return { listed: listVariants(), lowOnly: filter.lowOnly };
   }
 
-  return { variantIds: findVariants(filter.query), lowOnly: filter.lowOnly };
+  const found = findVariants(filter.query);
+
+  return { variantIds: found, listed: found, lowOnly: filter.lowOnly };
 }
 
 /**

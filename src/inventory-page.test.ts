@@ -298,6 +298,55 @@ test("inventory page", () => {
     equal(movementsOf(variantId, 2, 2).map((movement) => movement.id), all.slice(2));
   });
 
+  test("a variant with no movement is listed with zero units, and can be searched", () => {
+    const word = mark();
+    const moved = variant(`Oak Tray ${word}`, "TRAY-1", null, 6);
+    const unmoved = crypto.randomUUID();
+
+    TITLES[unmoved] = { title: `Oak Tray ${word} / Wide`, sku: "TRAY-2", photoUrl: null };
+
+    asked = [];
+
+    configure({ lowStockAt: 3 }, {
+      authorize: () => true,
+      describeVariants: (variantIds) => variantIds.map((id) => ({ variantId: id, ...TITLES[id] })),
+      findVariants,
+      listVariants: async () => {
+        await Promise.resolve();
+
+        return [moved, unmoved];
+      },
+    });
+
+    const found = load(request({ q: word }), RESPONSE);
+
+    equal(found.total, 2);
+    equal(found.rows.map((row) => row.variantId), [unmoved, moved]);
+    equal(found.rows[0].title, `Oak Tray ${word} / Wide`);
+    equal(
+      [found.rows[0].available, found.rows[0].onHand, found.rows[0].reserved, found.rows[0].low],
+      [0, 0, 0, true],
+    );
+
+    const every = stockPage({ variantIds: [moved, unmoved], listed: [moved, unmoved] }, 1, 10);
+    const movedOnly = stockPage({ variantIds: [moved, unmoved] }, 1, 10);
+    const kept = stockPage({ variantIds: [moved], listed: [moved, unmoved] }, 1, 10);
+
+    equal(every.levels.map((level) => [level.variantId, level.available]), [[unmoved, 0], [moved, 6]]);
+    equal(movedOnly.levels.map((level) => level.variantId), [moved]);
+    equal(kept.levels.map((level) => level.variantId), [moved]);
+
+    const before = stockPage({}, 1, 1).total;
+
+    equal(stockPage({ listed: [unmoved] }, 1, 1).total, before + 1);
+    equal(load(request({}), RESPONSE).total, before + 1);
+
+    receive(unmoved, 4);
+
+    equal(stockPage({ listed: [unmoved] }, 1, 1).total, before + 1);
+    equal(stockPage({ variantIds: [unmoved], listed: [unmoved] }, 1, 1).levels[0].available, 4);
+  });
+
   test("inventoryQuery is a query string with the search, the low filter and the page", () => {
     equal(inventoryQuery("", false, 1), "?");
     equal(inventoryQuery("", false, 3), "?page=3");
