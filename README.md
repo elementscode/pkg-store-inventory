@@ -58,18 +58,20 @@ export default function route(req: Request, res: Response) {
 ```
 
 ```ehtml app/pages/inventory/template.ehtml
-import "#app/shared/styles/page.css";
+import "./style.css";
 import type { InventoryData } from "@elements/store-inventory/pages/inventory";
 import { Inventory } from "@elements/store-inventory/pages/inventory/template";
 
 <html lang="en" (data: InventoryData)>
-  <head>
-    <title>{data.title}</title>
-  </head>
+  <head><title>{data.title}</title></head>
   <body>
     <Inventory {data} />
   </body>
 </html>
+```
+
+```css app/pages/inventory/style.css
+@import "#app/shared/styles/page.css";
 ```
 
 `<Inventory>` takes no `links`.
