@@ -149,7 +149,7 @@ export function receive(variantId: string, quantity: number, opts: MovementOptio
       occurredAt
     ) values (
       ${variantId},
-      ${MovementKind.Received}::storeInventory.movementKind,
+      ${MovementKind.Received},
       ${quantity},
       ${noteOf(opts)},
       ${actingUserId()},
@@ -193,7 +193,7 @@ export function adjust(variantId: string, delta: number, opts: MovementOptions =
         occurredAt
       ) values (
         ${variantId},
-        ${MovementKind.Adjusted}::storeInventory.movementKind,
+        ${MovementKind.Adjusted},
         ${delta},
         ${noteOf(opts)},
         ${userId},
@@ -446,8 +446,8 @@ export function commit(reference: string, opts: AtOptions = {}): number {
       from ended
       cross join (
         values
-          ('released'::storeInventory.movementKind, 1),
-          ('sold'::storeInventory.movementKind, -1)
+          ('released', 1),
+          ('sold', -1)
       ) as step (kind, sign)
       order by
         ended.variantId,

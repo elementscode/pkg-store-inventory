@@ -10,12 +10,13 @@ export enum StoreInventoryAction {
 }
 
 /**
- * What a movement did to the stock of a variant. The values are the labels
- * of the Postgres type storeInventory.movementKind. Received is stock that
- * arrived. Adjusted is a correction after a count, up or down. Reserved
- * holds units for an order that is not paid yet, and released lets held
- * units go. Sold takes units out for a paid order. Returned puts units back
- * after a refund.
+ * What a movement did to the stock of a variant. The values are the ones
+ * the check constraint movementsKindCheck allows in
+ * storeInventory.movements.kind, and a test compares the two lists.
+ * Received is stock that arrived. Adjusted is a correction after a count,
+ * up or down. Reserved holds units for an order that is not paid yet, and
+ * released lets held units go. Sold takes units out for a paid order.
+ * Returned puts units back after a refund.
  */
 export enum MovementKind {
   Received = "received",
@@ -37,8 +38,9 @@ export const MOVEMENT_KINDS: MovementKind[] = [
 ];
 
 /**
- * Where a reservation stands. The values are the labels of the Postgres type
- * storeInventory.reservationStatus. Open still holds its units. Committed
+ * Where a reservation stands. The values are the ones the check constraint
+ * reservationsStatusCheck allows in storeInventory.reservations.status, and
+ * a test compares the two lists. Open still holds its units. Committed
  * became a sale. Released let its units go, because the order was canceled
  * or the hold expired.
  */

@@ -22,7 +22,7 @@ function writeMovement(
       note
     ) values (
       ${variantId},
-      ${kind}::storeInventory.movementKind,
+      ${kind},
       ${quantity},
       ${reference},
       ${note}
@@ -51,7 +51,7 @@ function writeReservation(
       ${newId()},
       ${quantity},
       ${expiresAt},
-      ${status}::storeInventory.reservationStatus,
+      ${status},
       ${endedAt}
     )
     returning status
@@ -68,7 +68,73 @@ const SIGN: Record<MovementKind, number> = {
   [MovementKind.Returned]: 1,
 };
 
+/*
+ * Each column that holds one of a list of values: the column, its check
+ * constraint under the name Postgres stores, which is the migration's name
+ * in snake_case, and the TypeScript enum that is the list.
+ */
+const VALUE_COLUMNS = [
+  {
+    column: "storeInventory.movements.kind",
+    constraint: "movements_kind_check",
+    values: Object.values(MovementKind) as string[],
+  },
+  {
+    column: "storeInventory.reservations.status",
+    constraint: "reservations_status_check",
+    values: Object.values(ReservationStatus) as string[],
+  },
+];
+
+/*
+ * The values each check constraint of the package's tables allows, by the
+ * constraint's stored name, in the order the migration lists them. The
+ * tables are named in the query, because Elements converts a name written
+ * in the SQL and passes a ${} value as it is.
+ */
+function allowedValues(): Record<string, string[]> {
+  const rows = db.query<{ name: string; definition: string }>`
+    select
+      held.conname as name,
+      pg_get_constraintdef(held.oid) as definition
+    from pg_constraint as held
+    where
+      held.contype = 'c'
+      and held.conrelid in (
+        'storeInventory.movements'::regclass,
+        'storeInventory.reservations'::regclass
+      )
+  `.all();
+
+  const allowed: Record<string, string[]> = {};
+
+  for (const row of rows) {
+    allowed[row.name] = [...row.definition.matchAll(/'((?:[^']|'')*)'::text/g)].map((found) => found[1]);
+  }
+
+  return allowed;
+}
+
 test("store inventory schema", () => {
+  test("each check constraint allows exactly the values of its TypeScript enum", () => {
+    const constraints = allowedValues();
+
+    for (const each of VALUE_COLUMNS) {
+      const allowed = constraints[each.constraint] ?? [];
+      const where = `${each.column} (${each.constraint})`;
+
+      for (const value of each.values) {
+        equal(allowed.includes(value), true, `${where} does not allow "${value}", a value of the enum`);
+      }
+
+      for (const value of allowed) {
+        equal(each.values.includes(value), true, `${where} allows "${value}", which the enum does not have`);
+      }
+
+      equal(allowed, each.values, `${where} lists its values in another order than the enum`);
+    }
+  });
+
   test("every movement kind is stored and read back as its label", () => {
     for (const kind of MOVEMENT_KINDS) {
       const variantId = newId();
@@ -87,7 +153,7 @@ test("store inventory schema", () => {
     }
   });
 
-  test("a movement kind outside the enum is refused", () => {
+  test("a movement kind outside the list is refused", () => {
     throws(() => writeMovement(newId(), "stolen" as MovementKind, 1));
   });
 
@@ -168,7 +234,7 @@ test("store inventory schema", () => {
     }
   });
 
-  test("a reservation status outside the enum is refused", () => {
+  test("a reservation status outside the list is refused", () => {
     throws(() => writeReservation(1, "lost" as ReservationStatus, new Date()));
   });
 

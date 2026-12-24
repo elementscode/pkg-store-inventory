@@ -205,9 +205,9 @@ with plus the quantity. A sale writes `released` with plus the quantity and
 the movements of a variant summing to less than zero, so two buyers cannot
 both hold the last unit.
 
-## Enums
+## Values
 
-| Postgres type | TypeScript enum | Values |
+| Column | TypeScript enum | Values |
 |---|---|---|
-| `storeInventory.movementKind` | `MovementKind` | `received`, `adjusted`, `reserved`, `released`, `sold`, `returned` |
-| `storeInventory.reservationStatus` | `ReservationStatus` | `open`, `committed`, `released` |
+| `movements.kind` | `MovementKind` | `received`, `adjusted`, `reserved`, `released`, `sold`, `returned` |
+| `reservations.status` | `ReservationStatus` | `open`, `committed`, `released` |

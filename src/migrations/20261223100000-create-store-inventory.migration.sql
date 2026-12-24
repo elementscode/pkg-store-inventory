@@ -15,35 +15,6 @@
 
 create schema if not exists storeInventory;
 
--- received is stock that arrived. adjusted is a correction after a count, up
--- or down. reserved holds units for an order that is not paid yet, and
--- released lets held units go. sold takes units out for a paid order.
--- returned puts units back after a refund.
-do $$
-begin
-  create type storeInventory.movementKind as enum (
-    'received',
-    'adjusted',
-    'reserved',
-    'released',
-    'sold',
-    'returned'
-  );
-exception
-  when duplicate_object then null;
-end;
-$$;
-
--- open still holds its units. committed became a sale. released let its
--- units go, because the order was canceled or the hold expired.
-do $$
-begin
-  create type storeInventory.reservationStatus as enum ('open', 'committed', 'released');
-exception
-  when duplicate_object then null;
-end;
-$$;
-
 create or replace function storeInventory.touchUpdatedAt()
 returns trigger
 language plpgsql
@@ -65,7 +36,15 @@ create table if not exists storeInventory.movements (
   -- The id of a storeCatalog.variants row. The catalog is another package,
   -- so there is no foreign key.
   variantId uuid not null,
-  kind storeInventory.movementKind not null,
+
+  -- received is stock that arrived. adjusted is a correction after a count,
+  -- up or down. reserved holds units for an order that is not paid yet, and
+  -- released lets held units go. sold takes units out for a paid order.
+  -- returned puts units back after a refund. The list is the values of
+  -- MovementKind in src/models.ts.
+  kind text not null constraint movementsKindCheck check (
+    kind in ('received', 'adjusted', 'reserved', 'released', 'sold', 'returned')
+  ),
 
   -- Units added to what is available, or with a minus sign, taken from it.
   quantity integer not null,
@@ -185,7 +164,13 @@ create table if not exists storeInventory.reservations (
   -- From this instant on, the next hold on the variant, or the app's
   -- releaseExpired job, lets the units go.
   expiresAt timestamptz not null,
-  status storeInventory.reservationStatus not null default 'open',
+
+  -- open still holds its units. committed became a sale. released let its
+  -- units go, because the order was canceled or the hold expired. The list
+  -- is the values of ReservationStatus in src/models.ts.
+  status text not null default 'open' constraint reservationsStatusCheck check (
+    status in ('open', 'committed', 'released')
+  ),
 
   -- When the reservation became a sale or let its units go. Null while it
   -- is open.
