@@ -92,8 +92,13 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* The history's table, then an error and the Show more button under it. */
+  /* The history's table, then an error and the Show more button under it.
+     The table's cells are set closer than a table's usual spacing, which
+     the Table reads from this token, so its three columns fit the sheet on
+     a phone. */
   .store-inventory-history-body {
+    --item-padding-x: var(--space-1-5);
+
     display: grid;
     gap: var(--space-4);
   }

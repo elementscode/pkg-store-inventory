@@ -13,7 +13,7 @@ import { Sheet, SheetBody } from "@elements/ui/sheet";
 import { Table, TableCell, TableHead } from "@elements/ui/table";
 import { TableFrame } from "@elements/ui/table-frame";
 import { ToolbarForm } from "@elements/ui/toolbar";
-import { Movement, inventoryQuery, kindName, signedQuantity } from "../../models";
+import { Movement, inventoryQuery, kindName, onHandChange, reservedChange, signedQuantity } from "../../models";
 import { adjustStock, variantMovements } from "../../rpc";
 
 /**
@@ -225,12 +225,18 @@ function when(movement: Movement): string {
   return whenFormat.format(new Date(movement.occurredAt));
 }
 
-function quantityClass(movement: Movement): string {
-  if (movement.quantity > 0) {
-    return "store-inventory-up";
+/* A change of units is drawn as a gain or a loss, and no change is drawn plainly. */
+function changeClass(change: number | null): string {
+  if (change === null) {
+    return "";
   }
 
-  return "store-inventory-down";
+  return change > 0 ? "store-inventory-up" : "store-inventory-down";
+}
+
+/* A change of units with its sign, or "" for a movement that did not change them. */
+function changeText(change: number | null): string {
+  return change === null ? "" : signedQuantity(change);
 }
 
 /**
@@ -248,7 +254,6 @@ function quantityClass(movement: Movement): string {
 )>
   <div class="store-inventory stack is-xl">
     <PageHeader
-      label="Store"
       title={data.title}
       description="Units on hand, held for orders and available to sell, lowest first."
     />
@@ -260,7 +265,7 @@ function quantityClass(movement: Movement): string {
       href={(page: number) => inventoryQuery(data.filter.query, data.filter.lowOnly, page)}
       filtered={filtered(data)}
       emptyTitle="No stock yet"
-      emptyDescription="A variant is listed here once stock is received for it."
+      emptyDescription="A variant is listed here once the catalog has it or stock is received for it."
       filteredTitle="No variant matches"
       filteredDescription="Change the search or turn off low stock only."
     >
@@ -399,8 +404,8 @@ function quantityClass(movement: Movement): string {
               <thead>
                 <tr>
                   <TableHead>Movement</TableHead>
-                  <TableHead align="end">Units</TableHead>
-                  <TableHead>Note</TableHead>
+                  <TableHead align="end">On hand</TableHead>
+                  <TableHead align="end">Reserved</TableHead>
                 </tr>
               </thead>
               <tbody>
@@ -410,16 +415,19 @@ function quantityClass(movement: Movement): string {
                   </TableCell>
                 </tr>
                 <tr e:for={movement of history.movements} e:key={(each) => each.id}>
-                  <TableCell>
+                  <TableCell wrap>
                     <span class="store-inventory-movement">
                       <span>{kindName(movement.kind)}</span>
                       <span class="store-inventory-when">{when(movement)}</span>
+                      <span e:if={movement.note} class="store-inventory-when">{movement.note ?? ""}</span>
                     </span>
                   </TableCell>
-                  <TableCell align="end" class={quantityClass(movement)}>
-                    {signedQuantity(movement.quantity)}
+                  <TableCell align="end" class={changeClass(onHandChange(movement))}>
+                    {changeText(onHandChange(movement))}
                   </TableCell>
-                  <TableCell wrap>{movement.note ?? ""}</TableCell>
+                  <TableCell align="end" class={changeClass(reservedChange(movement))}>
+                    {changeText(reservedChange(movement))}
+                  </TableCell>
                 </tr>
               </tbody>
             </table>

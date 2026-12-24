@@ -1,6 +1,6 @@
 import { Request, Response, test, assert, equal } from "@elements/app";
 import { configure } from "./configure";
-import { StoreInventoryAction, inventoryQuery } from "./models";
+import { MovementKind, StoreInventoryAction, inventoryQuery, onHandChange, reservedChange } from "./models";
 import load from "./pages/inventory";
 import { Inventory } from "./pages/inventory/template";
 import { variantMovements } from "./rpc";
@@ -373,5 +373,21 @@ test("inventory page", () => {
 
     assert(none.includes("href='?'"), "the filters are cleared with an empty query");
     assert(!none.includes("href='/"), "a page with no rows links to no path");
+  });
+
+  test("a movement changes the units on hand or the units reserved, never both", () => {
+    const changes = (kind: MovementKind, quantity: number) => {
+      return [onHandChange({ kind, quantity }), reservedChange({ kind, quantity })];
+    };
+
+    // A sale is three movements: a hold, its release and the sale. Their
+    // columns add up to one unit less on hand and none reserved.
+    equal(changes(MovementKind.Reserved, -1), [null, 1]);
+    equal(changes(MovementKind.Released, 1), [null, -1]);
+    equal(changes(MovementKind.Sold, -1), [-1, null]);
+
+    equal(changes(MovementKind.Received, 12), [12, null]);
+    equal(changes(MovementKind.Adjusted, -3), [-3, null]);
+    equal(changes(MovementKind.Returned, 2), [2, null]);
   });
 });

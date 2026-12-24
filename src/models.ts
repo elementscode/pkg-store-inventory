@@ -210,6 +210,33 @@ export function inventoryQuery(query: string, lowOnly: boolean, page: number): s
   return `?${parts.join("&")}`;
 }
 
+/**
+ * What a movement did to the units on hand: the quantity of a movement that
+ * received, adjusted, sold or returned units, and null for a movement that
+ * only held units for an order or let them go.
+ */
+export function onHandChange(movement: Pick<Movement, "kind" | "quantity">): number | null {
+  if (movement.kind === MovementKind.Reserved || movement.kind === MovementKind.Released) {
+    return null;
+  }
+
+  return movement.quantity;
+}
+
+/**
+ * What a movement did to the units reserved for orders: plus the units a
+ * reservation holds, minus the units a release lets go, and null for every
+ * other movement. A reservation's quantity is stored with a minus sign,
+ * because it takes units from what is available.
+ */
+export function reservedChange(movement: Pick<Movement, "kind" | "quantity">): number | null {
+  if (movement.kind !== MovementKind.Reserved && movement.kind !== MovementKind.Released) {
+    return null;
+  }
+
+  return movement.quantity === 0 ? 0 : -movement.quantity;
+}
+
 /** A movement's quantity with its sign written out: "+12" or "-3". */
 export function signedQuantity(quantity: number): string {
   if (quantity > 0) {
