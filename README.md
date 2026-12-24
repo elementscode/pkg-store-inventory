@@ -1,13 +1,14 @@
 # @elements/store-inventory
 
 Stock counts for a store. The package records every stock movement of each
-variant, holds stock for an order that is not paid yet, turns a hold into a
-sale, and has a merchant page that lists the stock. A variant is the id of a
-row in another package's table, such as `storeCatalog.variants`.
+variant, holds stock for an unpaid order, turns a hold into a sale, and has
+a merchant page that lists the stock. A variant is the id of a row in
+another package's table, such as `storeCatalog.variants`.
 
-The package holds and sells stock only when the app calls `reserve`,
-`commit` and `release`. It reads no cart and no order, and a variant has 0
-units available until the app calls `receive` for it.
+Its page: https://elements.dev/packages/@elements/store-inventory
+
+The app calls `reserve`, `commit` and `release` to hold, sell and let go of
+stock, and `receive` to put a variant's units in stock.
 
 ## Integration
 
